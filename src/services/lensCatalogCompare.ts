@@ -18,13 +18,61 @@ import { PRODUCT_TIERS } from '../models/LensCatalog.model';
 export const COATING_CLASSES = ['HC', 'AR', 'AR+', 'Blue', 'Drive'] as const;
 export type CoatingClass = typeof COATING_CLASSES[number];
 
-/** HC → AR → AR+ (water / smudge repel) → Blue → Drive, from the coating's ticked features. */
+/**
+ * Highest single class (HC → AR → AR+ → Blue → Drive). Kept for old callers and sorting; a coating that combines
+ * functions is described by coatingTags / coatingLabel, and the "at least" filter uses meetsCoatingClass.
+ */
 export function coatingClass(features: LensFeature[]): CoatingClass {
   if (features.includes('nightDrive')) return 'Drive';
   if (features.includes('blueFilter')) return 'Blue';
   if (features.includes('antiReflection') && features.includes('waterRepel')) return 'AR+';
   if (features.includes('antiReflection')) return 'AR';
   return 'HC';
+}
+
+/** Add-on functions shown next to the base level, in this order. */
+const EXTRA_TAGS: [LensFeature, string][] = [
+  ['blueFilter', 'Blue'],
+  ['nightDrive', 'Drive'],
+  ['antiFog', 'Anti-fog'],
+];
+
+/**
+ * Every function a coating combines, so it compares across companies: one base level (AR+ / AR / HC) plus each
+ * extra function, e.g. ['AR+', 'Blue', 'Drive']. Empty when nothing functional is ticked (a colour-only coating).
+ */
+export function coatingTags(features: LensFeature[]): string[] {
+  const has = (f: LensFeature) => features.includes(f);
+  const base = has('antiReflection') ? (has('waterRepel') ? 'AR+' : 'AR') : has('hardCoat') ? 'HC' : null;
+  return [...(base ? [base] : []), ...EXTRA_TAGS.filter(([f]) => has(f)).map(([, t]) => t)];
+}
+
+/** "AR+ + Blue + Drive"; "Cosmetic" for a colour-only coating, "Plain" when nothing is set. */
+export function coatingLabel(features: LensFeature[], colors?: readonly string[] | null): string {
+  const tags = coatingTags(features);
+  return tags.length ? tags.join(' + ') : colors?.length ? 'Cosmetic' : 'Plain';
+}
+
+/** One row's prices for one coating: one per colour when the colours are priced, else the plain price. */
+export function rowColorPrices(row: ProductRow, coatingId: string): { color: string | null; srp: number; cost: number }[] {
+  const byColor = row.colorPrices?.[coatingId];
+  if (byColor && Object.keys(byColor).length) {
+    return Object.entries(byColor).filter(([, p]) => p?.srp > 0).map(([color, p]) => ({ color, srp: p.srp, cost: p.cost ?? 0 }));
+  }
+  const p = row.prices?.[coatingId];
+  return p?.srp > 0 ? [{ color: null, srp: p.srp, cost: p.cost ?? 0 }] : [];
+}
+
+/** Whether a coating has at least this class: AR+ needs anti-glare + water repel, Blue needs the blue filter, etc. */
+export function meetsCoatingClass(features: LensFeature[], min: CoatingClass): boolean {
+  const has = (f: LensFeature) => features.includes(f);
+  switch (min) {
+    case 'HC': return true;
+    case 'AR': return has('antiReflection');
+    case 'AR+': return has('antiReflection') && has('waterRepel');
+    case 'Blue': return has('blueFilter');
+    case 'Drive': return has('nightDrive');
+  }
 }
 
 export interface IndexStep {
@@ -156,7 +204,14 @@ export interface Offer {
   index: number;
   coatingId: string;
   coating: string;
+  /** Highest single class, kept for old callers. */
   coatingClass: CoatingClass;
+  /** Every function combined, e.g. "AR+ + Blue + Drive". */
+  coatingLabel: string;
+  /** Reflection colour this price is for (the cheapest one), null when the coating has no priced colours. */
+  coatingColor: string | null;
+  /** Every priced colour of this coating at this index and power, add-ons included, cheapest first. */
+  colorOptions: { color: string; srp: number; cost: number }[];
   coatingFeatures: LensFeature[];
   productFeatures: LensFeature[];
   /** Add-ons included because a wanted feature isn't built in. */
@@ -210,7 +265,6 @@ export function priceWith(srp: number, cost: number, addons: OfferAddon[]): { sr
 
 /** Cheapest fitting index + coating of one product, or null when nothing fits. */
 function bestOffer(product: ILensProduct, catalog: Catalog, rx: RxInput, needs: RxNeeds, filter: CompareFilter): Offer | null {
-  const minClass = filter.minCoatingClass ? COATING_CLASSES.indexOf(filter.minCoatingClass) : 0;
   const wanted = filter.features ?? [];
   const isLenticular = same(product.design, 'Lenticular') || /lenticular/i.test(product.name);
   // The index-by-power steps advise, they don't hide: thinner-than-advised rows still sell, flagged.
@@ -220,11 +274,12 @@ function bestOffer(product: ILensProduct, catalog: Catalog, rx: RxInput, needs: 
   for (const row of product.rows ?? []) {
     if (!rowCovers(row, rx)) continue;
     const advised = row.index >= needs.minIndex - EPS || (isLenticular && needs.lenticular);
-    for (const [coatingId, price] of Object.entries(row.prices ?? {})) {
+    for (const coatingId of Object.keys(row.prices ?? {})) {
       const coating = catalog.coatings.find((c) => id(c) === coatingId && same(c.company, product.company));
-      if (!coating || !(price?.srp > 0)) continue;
+      const colorPrices = rowColorPrices(row, coatingId);
+      if (!coating || !colorPrices.length) continue;
+      if (filter.minCoatingClass && !meetsCoatingClass(coating.features ?? [], filter.minCoatingClass)) continue;
       const cls = coatingClass(coating.features ?? []);
-      if (COATING_CLASSES.indexOf(cls) < minClass) continue;
 
       const have = new Set<LensFeature>([...(product.features ?? []), ...(coating.features ?? [])]);
       const fitting = catalog.addons.filter((a) => addonFits(a, product, coatingId));
@@ -241,7 +296,10 @@ function bestOffer(product: ILensProduct, catalog: Catalog, rx: RxInput, needs: 
       }
       if (!ok) continue;
 
-      const total = priceWith(price.srp, price.cost ?? 0, included);
+      const options = colorPrices
+        .map((p) => ({ color: p.color, ...priceWith(p.srp, p.cost, included) }))
+        .sort((a, b) => a.srp - b.srp);
+      const total = options[0];
       const current = advised ? best : thick;
       if (current && total.srp >= current.srp) continue;
       const offer: Offer = {
@@ -256,6 +314,9 @@ function bestOffer(product: ILensProduct, catalog: Catalog, rx: RxInput, needs: 
         coatingId,
         coating: coating.name,
         coatingClass: cls,
+        coatingLabel: coatingLabel(coating.features ?? [], coating.colors),
+        coatingColor: total.color,
+        colorOptions: options.flatMap((o) => (o.color ? [{ color: o.color, srp: o.srp, cost: o.cost }] : [])),
         coatingFeatures: coating.features ?? [],
         productFeatures: product.features ?? [],
         addons: included,

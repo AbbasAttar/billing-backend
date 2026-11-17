@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { coatingClass, rxNeeds, rowCovers, compareLenses, priceWith, type Catalog } from '../src/services/lensCatalogCompare';
+import { coatingClass, coatingTags, coatingLabel, meetsCoatingClass, rxNeeds, rowCovers, compareLenses, priceWith, type Catalog } from '../src/services/lensCatalogCompare';
 import type { ILensProduct, IBrandCoating, ILensAddon } from '../src/models/LensCatalog.model';
 
 const coat = (o: Partial<IBrandCoating> & { _id: string }): IBrandCoating =>
@@ -46,6 +46,44 @@ describe('coatingClass', () => {
     expect(coatingClass(['antiReflection', 'waterRepel'])).toBe('AR+');
     expect(coatingClass(['antiReflection', 'blueFilter'])).toBe('Blue');
     expect(coatingClass(['antiReflection', 'blueFilter', 'nightDrive'])).toBe('Drive');
+  });
+});
+
+describe('combined coatings', () => {
+  it('lists every function instead of collapsing to one', () => {
+    expect(coatingTags(['hardCoat', 'antiReflection', 'uv', 'blueFilter'])).toEqual(['AR', 'Blue']);
+    expect(coatingTags(['antiReflection', 'waterRepel', 'blueFilter', 'nightDrive', 'antiFog'])).toEqual(['AR+', 'Blue', 'Drive', 'Anti-fog']);
+    expect(coatingLabel(['hardCoat', 'blueFilter', 'antiFog'])).toBe('HC + Blue + Anti-fog');
+  });
+
+  it('keeps colour out of the class', () => {
+    expect(coatingLabel(['hardCoat', 'antiReflection'], ['Green'])).toBe('AR');
+    expect(coatingLabel([], ['Gold'])).toBe('Cosmetic');
+    expect(coatingLabel([])).toBe('Plain');
+  });
+
+  it('checks a minimum class by the functions actually ticked', () => {
+    expect(meetsCoatingClass(['antiReflection', 'nightDrive'], 'Blue')).toBe(false);
+    expect(meetsCoatingClass(['antiReflection', 'waterRepel', 'blueFilter'], 'AR+')).toBe(true);
+    expect(meetsCoatingClass(['hardCoat', 'blueFilter'], 'AR')).toBe(false);
+    expect(meetsCoatingClass([], 'HC')).toBe(true);
+  });
+});
+
+describe('coating colours priced apart', () => {
+  it('quotes the cheapest colour and lists every colour with add-ons', () => {
+    const c = catalog();
+    c.coatings.push(coat({ _id: 'bb', features: ['hardCoat', 'antiReflection', 'uv', 'blueFilter'], colors: ['Green', 'Magenta'] }));
+    c.products.push(product({ _id: 'bblock', lensType: 'Single Vision', rows: [{
+      ...row(1.56, { bb: [1200, 600] }),
+      colorPrices: { bb: { Green: { srp: 1200, cost: 600 }, Magenta: { srp: 1600, cost: 800 } } },
+    }] }));
+    const { offers } = compareLenses(c, { right: { sph: -1 } }, { type: 'Single Vision' });
+    const o = offers.find((x) => x.productId === 'bblock')!;
+    expect(o.srp).toBe(1200);
+    expect(o.coatingColor).toBe('Green');
+    expect(o.colorOptions).toEqual([{ color: 'Green', srp: 1200, cost: 600 }, { color: 'Magenta', srp: 1600, cost: 800 }]);
+    expect(offers.find((x) => x.productId === 'sv')!.colorOptions).toEqual([]);
   });
 });
 

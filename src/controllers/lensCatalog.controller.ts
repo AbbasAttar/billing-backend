@@ -5,10 +5,12 @@ import {
   LensAddon,
   LENS_FEATURES,
   COATING_FEATURES,
+  COATING_COLORS,
   CATALOG_LENS_TYPES,
   PRODUCT_TIERS,
   type LensFeature,
   type ProductRow,
+  type PricePair,
   type IBrandCoating,
   type ILensProduct,
   type ILensAddon,
@@ -73,6 +75,18 @@ function text(v: unknown, field: string, max: number, required = false): string 
 const features = (v: unknown, allowed: readonly LensFeature[]): LensFeature[] =>
   Array.isArray(v) ? allowed.filter((f) => v.includes(f)) : [];
 
+/** Reflection colours, cleaned, no repeats (case-insensitive), at most 12. */
+function readColors(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const out: string[] = [];
+  for (const x of v) {
+    const c = text(x, 'colour', 30);
+    if (c && !out.some((o) => same(o, c))) out.push(c);
+  }
+  if (out.length > 12) throw new BadInput('At most 12 colours per coating');
+  return out;
+}
+
 const ids = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => clean(x)).filter(Boolean) : []);
 
 // ── Cache: three small mirrored collections, read on every comparison ──────
@@ -131,6 +145,7 @@ export const getCatalog = async (_req: Request, res: Response, next: NextFunctio
       features: LENS_FEATURES,
       coatingFeatures: COATING_FEATURES,
       coatingClasses: COATING_CLASSES,
+      coatingColors: COATING_COLORS,
     });
   } catch (e) { next(e); }
 };
@@ -176,6 +191,7 @@ async function readCoating(body: any, existingId?: string) {
     name,
     shortName: text(body.shortName, 'short name', 12),
     features: features(body.features, COATING_FEATURES),
+    colors: readColors(body.colors ?? (body.color ? [body.color] : [])),
     note: text(body.note, 'note', 200),
   };
 }
@@ -194,6 +210,15 @@ export const updateCoating = async (req: Request, res: Response, next: NextFunct
     if (!doc) return fail(res, 'Not found', 404);
     const fields = await readCoating({ ...doc.toObject?.() ?? doc, ...(req.body ?? {}) }, String(doc._id));
     if (!same(fields.company, doc.company)) return fail(res, "A coating can't move to another company", 400);
+    // A colour that still has prices can't be dropped, or those prices would point at nothing.
+    const { products } = await loadCatalog();
+    const cid = String(doc._id);
+    for (const p of products) {
+      for (const r of p.rows ?? []) {
+        const gone = Object.keys(r.colorPrices?.[cid] ?? {}).find((c) => !fields.colors.some((k) => same(k, c)));
+        if (gone) return fail(res, `${gone} still has prices in ${p.name} — remove them there first`, 409);
+      }
+    }
     Object.assign(doc, fields);
     await doc.save();
     invalidate();
@@ -217,7 +242,7 @@ export const deleteCoating = async (req: Request, res: Response, next: NextFunct
 
 // ── Products ────────────────────────────────────────────────────────────────
 
-function readRows(v: unknown, coatingIds: Set<string>): ProductRow[] {
+function readRows(v: unknown, coatingColors: Map<string, string[]>): ProductRow[] {
   if (!Array.isArray(v)) return [];
   const rows = v.map((r: any, i: number) => {
     const where = `index row ${i + 1}`;
@@ -226,9 +251,34 @@ function readRows(v: unknown, coatingIds: Set<string>): ProductRow[] {
     for (const k of ['minSph', 'maxSph', 'maxCyl'] as const) if (!isNum(r?.[k])) throw new BadInput(`${where}: ${k} is required`);
     const hasAdd = r.minAdd !== null && r.minAdd !== undefined && r.minAdd !== '';
     if (hasAdd && (!isAmount(r.minAdd) || !isAmount(r.maxAdd))) throw new BadInput(`${where}: ADD range must be numbers`);
+    const readPair = (p: unknown, label: string): PricePair | null => {
+      const { srp, cost } = (p ?? {}) as any;
+      if (srp === null || srp === undefined || srp === '') return null; // blank = not sold this way
+      if (!isAmount(srp)) throw new BadInput(`${where}${label}: SRP must be >= 0`);
+      if (cost !== undefined && cost !== null && cost !== '' && !isAmount(cost)) throw new BadInput(`${where}${label}: cost must be >= 0`);
+      return { srp, cost: isAmount(cost) ? cost : 0 };
+    };
+    // Colour prices first: the coating's plain price becomes its cheapest colour so older readers keep working.
+    const colorPrices: NonNullable<ProductRow['colorPrices']> = {};
+    for (const [cid, byColor] of Object.entries(r?.colorPrices ?? {})) {
+      const allowed = coatingColors.get(cid);
+      if (!allowed) throw new BadInput(`${where}: price for a coating this company doesn't have`);
+      const out: Record<string, PricePair> = {};
+      for (const [color, p] of Object.entries((byColor ?? {}) as Record<string, unknown>)) {
+        const known = allowed.find((c) => same(c, color));
+        if (!known) throw new BadInput(`${where}: colour ${color} isn't listed on that coating`);
+        const pair = readPair(p, ` ${known}`);
+        if (pair) out[known] = pair;
+      }
+      if (Object.keys(out).length) colorPrices[cid] = out;
+    }
     const prices: ProductRow['prices'] = {};
+    for (const [cid, byColor] of Object.entries(colorPrices)) {
+      prices[cid] = Object.values(byColor).reduce((a, b) => (b.srp < a.srp ? b : a));
+    }
     for (const [cid, p] of Object.entries(r?.prices ?? {})) {
-      if (!coatingIds.has(cid)) throw new BadInput(`${where}: price for a coating this company doesn't have`);
+      if (cid in colorPrices) continue;
+      if (!coatingColors.has(cid)) throw new BadInput(`${where}: price for a coating this company doesn't have`);
       const { srp, cost } = (p ?? {}) as any;
       if (srp === null || srp === undefined || srp === '') continue; // blank = not sold with this coating
       if (!isAmount(srp)) throw new BadInput(`${where}: SRP must be >= 0`);
@@ -246,6 +296,7 @@ function readRows(v: unknown, coatingIds: Set<string>): ProductRow[] {
       dia: text(r.dia, `${where} dia`, 20),
       engraving: text(r.engraving, `${where} engraving`, 20),
       prices,
+      ...(Object.keys(colorPrices).length ? { colorPrices } : {}),
     };
   }).sort((a, b) => a.index - b.index || Math.min(a.minSph, a.maxSph) - Math.min(b.minSph, b.maxSph));
   // Ranges may overlap: a narrow cheap range (−6 to 0) and a wider dearer one (−8 to 0). The comparison quotes the
@@ -281,7 +332,7 @@ async function readProduct(body: any, existingId?: string) {
     if (!base || !same(base.company, company)) throw new BadInput('A variant must be of a product from the same company');
     if (variantOf === existingId) variantOf = null;
   }
-  const companyCoatings = new Set(coatings.filter((c) => same(c.company, company)).map((c) => String(c._id)));
+  const companyCoatings = new Map(coatings.filter((c) => same(c.company, company)).map((c) => [String(c._id), c.colors ?? []] as const));
   return {
     company,
     name,

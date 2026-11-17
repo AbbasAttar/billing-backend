@@ -25,6 +25,11 @@ export type LensFeature = typeof LENS_FEATURES[number];
 /** Features a coating can carry; the coating class is worked out from them. */
 export const COATING_FEATURES: LensFeature[] = ['hardCoat', 'antiReflection', 'waterRepel', 'uv', 'blueFilter', 'nightDrive', 'antiFog'];
 
+/**
+ * Looks only — the colour of the coating's reflection. Never part of the class. Suggestions; any short text is kept.
+ */
+export const COATING_COLORS = ['Green', 'Blue', 'Gold', 'Purple', 'Magenta', 'Silver mirror'] as const;
+
 export const CATALOG_LENS_TYPES = ['Single Vision', 'Bifocal', 'Progressive', 'Office'] as const;
 export type CatalogLensType = typeof CATALOG_LENS_TYPES[number];
 
@@ -37,6 +42,11 @@ export interface IBrandCoating extends BaseDoc {
   name: string;
   shortName?: string | null;
   features: LensFeature[];
+  /**
+   * Looks only: the reflection colours this coating comes in (e.g. Green, Magenta). Same technology, so one coating;
+   * each colour can have its own price on a product row (ProductRow.colorPrices). Missing on older coatings.
+   */
+  colors?: string[];
   note?: string | null;
   createdAt?: Date;
   updatedAt?: Date;
@@ -60,7 +70,10 @@ export interface ProductRow {
   maxAdd?: number | null;
   dia?: string | null;
   engraving?: string | null;
+  /** Price per pair, keyed by brand coating id. For a coating with colours: its cheapest colour (kept for old readers). */
   prices: Record<string, PricePair>;
+  /** Coating id -> colour -> price, for coatings whose colours are priced differently. */
+  colorPrices?: Record<string, Record<string, PricePair>>;
 }
 
 /** A company's product as the supplier knows it, e.g. Prime "Proton Blublock". */
