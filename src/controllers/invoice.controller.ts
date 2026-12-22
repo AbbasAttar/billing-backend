@@ -1554,7 +1554,7 @@ export const renumberAllInvoices = async (_req: Request, res: Response, next: Ne
 // ── UPDATE Item Inline ───────────────────────────────────────────────────────
 
 const EDITABLE_ITEM_FIELDS = [
-  'frameVariantLabel', 'itemName', 'unit',
+  'frameVariantLabel', 'itemName', 'unit', 'contactPower',
   'lensLabel', 'lensBrand', 'lensCompany', 'lensName', 'lensCategory', 'lensType', 'lensIndex',
   'lensCoating', 'lensMaterial', 'lensColor', 'isCustomLens', 'eye', 'prescription', 'userName',
   'rightEyeNumber', 'leftEyeNumber',

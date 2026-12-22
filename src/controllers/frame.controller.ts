@@ -23,7 +23,7 @@ function buildFrameQuery(q: string) {
 
 /** Token search for the POS / admin frame pickers (exact frame code first). Null until tokens are backfilled. */
 async function searchFramesByToken(q: string, limit: number, archivedOnly = false) {
-  if (/^d{10,16}$/.test(q)) {
+  if (/^\d{10,16}$/.test(q)) {
     const exact = await Frame.find({ frameCode: q }).limit(5).lean();
     const visible = (exact as any[]).filter((f) => (archivedOnly ? f.isArchived === true : f.isArchived !== true));
     if (visible.length > 0) return visible;
