@@ -1,3 +1,4 @@
+import { afterCall, markReviewAsked } from '../services/afterCall';
 import { Router } from 'express';
 import {
   getActionQueue,
@@ -35,6 +36,8 @@ router.post('/recalls/mark-sent', markRecallSent);
 router.post('/recalls/snooze',  snoozeRecall);
 router.post('/recalls/outcome', logRecallOutcome);
 router.post('/recalls/preference', setRecallPreference);
+router.get('/recalls/after-call/:id', (req, res, next) => void afterCall(String(req.params.id)).then((r) => res.json(r)).catch(next));
+router.post('/recalls/after-call/:id/review-asked', (req, res, next) => void markReviewAsked(String(req.params.id)).then((r) => res.json(r)).catch(next));
 router.get('/recalls/manual', getManualCalls);
 router.post('/recalls/manual', createManualCall);
 router.post('/recalls/manual/:id/outcome', manualCallOutcome);

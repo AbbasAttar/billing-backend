@@ -34,7 +34,10 @@ interface InsightStatement {
   total?: number;
   status?: string;
   paidAt?: Date | string | null;
+  payments?: { amount: number; date: Date | string }[];
 }
+
+const leftOf = (s: InsightStatement) => Math.max(0, (s.total || 0) - (s.payments ?? []).reduce((t, p) => t + (p.amount || 0), 0));
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const pct = (a: number, b: number) => (b > 0 ? r1((a / b) * 100) : null);
@@ -78,9 +81,11 @@ export function buildFittingInsights(input: {
   const inWindow = (d?: Date | string | null) => !!d && new Date(d) >= input.from && new Date(d) <= input.now;
 
   const unpaid = input.statements.filter((s) => s.status === 'unpaid');
-  const collected = input.statements
-    .filter((s) => s.status === 'paid' && inWindow(s.paidAt))
-    .reduce((s, st) => s + (st.total || 0), 0);
+  // Part payments count on the day each came in; older statements were paid in one go.
+  const collected = input.statements.reduce((sum, s) => {
+    if (s.payments?.length) return sum + s.payments.filter((p) => inWindow(p.date)).reduce((t, p) => t + (p.amount || 0), 0);
+    return s.status === 'paid' && inWindow(s.paidAt) ? sum + (s.total || 0) : sum;
+  }, 0);
 
   const byParty = input.parties
     .map((p) => {
@@ -88,7 +93,7 @@ export function buildFittingInsights(input: {
       const mine = jobs.filter((j) => String(j.party) === pid);
       const t = totals(mine);
       const openTotal = open.filter((j) => String(j.party) === pid).reduce((s, j) => s + (j.total || 0), 0);
-      const unpaidTotal = unpaid.filter((s) => String(s.party) === pid).reduce((s, st) => s + (st.total || 0), 0);
+      const unpaidTotal = unpaid.filter((s) => String(s.party) === pid).reduce((s, st) => s + leftOf(st), 0);
       const threshold = p.billThreshold || DEFAULT_FITTING_BILL_THRESHOLD;
       const last = mine.reduce<Date | null>((d, j) => (!d || new Date(j.date) > d ? new Date(j.date) : d), null);
       return {
@@ -124,7 +129,7 @@ export function buildFittingInsights(input: {
     ...current,
     previous: { jobs: previous.jobs, revenue: previous.revenue, profit: previous.profit },
     openTotal: open.reduce((s, j) => s + (j.total || 0), 0),
-    unpaidTotal: unpaid.reduce((s, st) => s + (st.total || 0), 0),
+    unpaidTotal: unpaid.reduce((s, st) => s + leftOf(st), 0),
     unpaidStatements: unpaid.length,
     collected,
     billsDue: byParty.filter((p) => p.billDue).length,

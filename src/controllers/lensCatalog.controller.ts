@@ -16,6 +16,7 @@ import {
   type ILensAddon,
 } from '../models/LensCatalog.model';
 import { SiteSetting } from '../models/SiteSetting.model';
+import { addRaise, applyDueRaises, listRaises, takeBackRaise } from '../services/lensPriceRaise';
 import { fail, ok } from '../utils/response';
 import { loadLensPriceData } from '../services/lensPriceData';
 import {
@@ -96,6 +97,8 @@ let cache: { coatings: IBrandCoating[]; products: ILensProduct[]; addons: ILensA
 
 async function loadCatalog() {
   if (cache && Date.now() - cache.at < TTL_MS) return cache;
+  // A raise planned for today starts with the first look at the price list. A failure must not hide the list.
+  await applyDueRaises().catch((e) => console.error('[lens prices] planned raise failed, will try again:', e));
   const [coatings, products, addons, setting] = await Promise.all([
     BrandCoating.find().lean(),
     LensProduct.find().lean(),
@@ -176,6 +179,19 @@ export const putSettings = async (req: Request, res: Response, next: NextFunctio
     return ok(res, next_, 'Saved');
   } catch (e) { sendError(res, next, e); }
 };
+
+// ── Raising prices ──────────────────────────────────────────────────────────
+
+const act = (work: (req: Request) => Promise<unknown>) => async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const out = await work(req);
+    invalidate();
+    return ok(res, out);
+  } catch (e: any) { e?.statusCode ? fail(res, e.message, e.statusCode) : next(e); }
+};
+export const getRaises = act(() => listRaises());
+export const postRaise = act((req) => addRaise(req.body, (req as any).user?.email));
+export const deleteRaise = act((req) => takeBackRaise(String(req.params.id)));
 
 // ── Brand coatings ──────────────────────────────────────────────────────────
 

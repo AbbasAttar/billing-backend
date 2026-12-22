@@ -27,6 +27,8 @@ export interface IRecurringBill extends BaseDoc {
   category: ExpenseLogCategory;
   /** amount of one installment / one month */
   amount: number;
+  /** ongoing only: the bill is different every month (electricity, wifi). `amount` is then the last one, as a guide. */
+  varies?: boolean;
   totalInstallments?: number;
   paidInstallments: number;
   /** what is still unpaid in the current cycle; 0 once paid, until reset */

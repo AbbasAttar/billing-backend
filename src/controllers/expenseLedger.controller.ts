@@ -276,6 +276,7 @@ export const createRecurringBill = async (req: Request, res: Response, next: Nex
       kind,
       category: cat,
       amount: money(amount),
+      varies: kind === 'ongoing' && !parts && req.body?.varies === true,
       totalInstallments: kind === 'installment' ? totalInstallments : undefined,
       paidInstallments: alreadyPaid,
       dueRemaining: money(amount),
@@ -323,6 +324,7 @@ export const updateRecurringBill = async (req: Request, res: Response, next: Nex
       update.dueDay = dueDay ?? undefined;
     }
     if (note !== undefined) update.note = note;
+    if (typeof req.body?.varies === 'boolean') update.varies = bill.kind === 'ongoing' && !bill.parts?.length && req.body.varies;
     if (totalInstallments !== undefined && bill.kind === 'installment') {
       if (!(Number.isInteger(totalInstallments) && totalInstallments >= bill.paidInstallments && totalInstallments > 0))
         return fail(res, 'totalInstallments cannot be below installments already paid', 400);
@@ -361,7 +363,7 @@ export const payRecurringBill = async (req: Request, res: Response, next: NextFu
     if (!parsed) return fail(res, 'Invalid date', 400);
 
     const state = recurringState(bill);
-    const r = applyRecurringPayment(state, Number(amount), part);
+    const r = applyRecurringPayment(state, Number(amount), part, req.body?.extra || req.body?.whole ? { newUsual: req.body?.newUsual === true, whole: req.body?.whole === true } : undefined);
     if ('error' in r) return fail(res, r.error, 400);
 
     const log = await ExpenseLog.create({

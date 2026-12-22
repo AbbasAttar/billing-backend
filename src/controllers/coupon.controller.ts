@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { Coupon, ICoupon } from '../models/Coupon.model';
-import { activeCoupons, CouponError, couponProblem, isActive, issueCoupon, normalizeCode } from '../services/coupons';
+import { activeCoupons, CouponError, couponProblem, isActive, issueCallOffer, issueCoupon, normalizeCode } from '../services/coupons';
 import { invalidateRecallCache } from '../services/recallEngine';
 
 const waLink = (phone: string | undefined, text: string) => {
@@ -29,6 +29,19 @@ export const issue = async (req: Request, res: Response, next: NextFunction) => 
     }
     const c = await issueCoupon(String(customerId), kind, String(recallType || (kind === 'refill' ? 'fragrance_refill' : 'fragrance_new')), testerId);
     res.status(201).json(view(c));
+  } catch (e) {
+    fail(e, res, next);
+  }
+};
+
+/** POST /coupons/offer { customerId, amount, days, minBill? } — an offer given on a call (owner only). */
+export const offer = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.body?.customerId) {
+      res.status(400).json({ message: 'customerId is required.' });
+      return;
+    }
+    res.status(201).json(view(await issueCallOffer(String(req.body.customerId), req.body)));
   } catch (e) {
     fail(e, res, next);
   }

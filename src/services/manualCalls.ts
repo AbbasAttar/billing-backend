@@ -25,6 +25,7 @@ export interface ManualCallView {
   dueDay: string;
   status: 'open' | 'done';
   outcome: string | null;
+  answerNote: string;
   noAnswerCount: number;
   doneAt: string | null;
 }
@@ -39,6 +40,7 @@ const view = (d: any): ManualCallView => ({
   dueDay: d.dueDay,
   status: d.status === 'done' ? 'done' : 'open',
   outcome: d.outcome ?? null,
+  answerNote: d.answerNote ?? '',
   noAnswerCount: Number(d.noAnswerCount) || 0,
   doneAt: d.doneAt ? new Date(d.doneAt?.toDate?.() ?? d.doneAt).toISOString() : null,
 });
@@ -116,11 +118,11 @@ export async function addManualCall(b: NewManualCall, staff?: string) {
   return view(doc);
 }
 
-export async function logManualOutcome(id: string, outcome: ManualOutcome) {
+export async function logManualOutcome(id: string, outcome: ManualOutcome, note?: unknown) {
   if (!MANUAL_OUTCOMES.includes(outcome)) throw Object.assign(new Error('Unknown outcome'), { status: 400 });
   const doc: any = await ManualCall.findById(id);
   if (!doc) throw Object.assign(new Error('Call not found'), { status: 404 });
-  const change = afterOutcome(doc, outcome);
+  const change = { ...afterOutcome(doc, outcome), answerNote: typeof note === 'string' ? note.trim().slice(0, 500) || null : null };
   const saved = await ManualCall.findByIdAndUpdate(id, change, { new: true });
   if (doc.customer && (outcome === 'wrong_number' || outcome === 'do_not_contact')) {
     await Customer.findByIdAndUpdate(String(doc.customer), outcome === 'wrong_number' ? { phoneInvalid: true } : { contactPreference: 'no_contact' });

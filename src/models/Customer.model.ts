@@ -18,6 +18,10 @@ export interface ICustomer extends BaseDoc {
   /** Recalls: outcome of the last contact, unanswered calls in a row and when to try again. */
   lastContactOutcome?: string;
   noAnswerCount?: number;
+  /** What they said on the last follow-up call. */
+  lastContactNote?: string | null;
+  /** When they were last asked for a Google review, so nobody is asked twice in a row. */
+  reviewAskedAt?: Date | null;
   nextAttemptAt?: Date | null;
   /** Recalls: the number was reported wrong; no recalls until it is corrected. */
   phoneInvalid?: boolean;

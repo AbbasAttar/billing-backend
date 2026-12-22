@@ -31,7 +31,7 @@ export const createManualCall = async (req: Request, res: Response, next: NextFu
 // POST /api/dashboard/recalls/manual/:id/outcome { outcome }
 export const manualCallOutcome = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    res.json(await logManualOutcome(String(req.params.id), req.body?.outcome as ManualOutcome));
+    res.json(await logManualOutcome(String(req.params.id), req.body?.outcome as ManualOutcome, req.body?.note));
   } catch (err) {
     send(res, next)(err);
   }

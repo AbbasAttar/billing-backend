@@ -182,6 +182,8 @@ export interface RecallTask {
   lastOutcome?: RecallOutcome | null;
   lastContactedAt?: string | null;
   lastContactType?: string | null;
+  /** What they said on the last call, in the caller's words. */
+  lastNote?: string | null;
   /** Most recent bills (newest first) within the window, with their lines. */
   history: RecallHistoryInvoice[];
   /** Fragrance recalls: what to pitch, with a ready WhatsApp message for each option. */
@@ -538,7 +540,7 @@ const countsFor = (data: Pick<RecallTasksResponse, 'calls' | 'messages' | 'done'
 async function patchSnapshot(
   customerId: string,
   change:
-    | { kind: 'outcome'; outcome: RecallOutcome; at: Date; recallType: RecallType; noAnswerCount: number }
+    | { kind: 'outcome'; outcome: RecallOutcome; at: Date; recallType: RecallType; noAnswerCount: number; note?: string | null }
     | { kind: 'preference'; preference: ContactPreference }
     | { kind: 'snooze' },
 ) {
@@ -559,6 +561,7 @@ async function patchSnapshot(
           lastContactedAt: change.at.toISOString(),
           lastContactType: change.recallType,
           noAnswerCount: change.noAnswerCount,
+          lastNote: change.note ?? null,
         },
         ...data.done.filter((t) => !mine(t)),
       ];
@@ -610,6 +613,7 @@ type CustAggregate = {
   lastContactedAt: Date | null;
   lastContactType: string | null;
   lastOutcome: RecallOutcome | null;
+  lastNote: string | null;
   snoozedUntil: Date | null;
   nextAttemptAt: Date | null;
   contactPreference: ContactPreference;
@@ -664,6 +668,7 @@ const aggregateCustomers = (invoices: any[]): Map<string, CustAggregate> => {
         lastContactedAt: toDate(cust.lastContactedAt),
         lastContactType: cust.lastContactType || null,
         lastOutcome: cust.lastContactOutcome || null,
+        lastNote: cust.lastContactNote || null,
         snoozedUntil: toDate(cust.snoozedUntil),
         nextAttemptAt: toDate(cust.nextAttemptAt),
         contactPreference: CONTACT_PREFERENCES.includes(cust.contactPreference) ? cust.contactPreference : 'auto',
@@ -908,6 +913,7 @@ const makeTask = (
     lastOutcome: entry.lastOutcome,
     lastContactedAt: entry.lastContactedAt ? entry.lastContactedAt.toISOString() : null,
     lastContactType: entry.lastContactType,
+    lastNote: entry.lastNote,
     history: entry.history,
     ...(isFragrance
       ? {
@@ -928,7 +934,7 @@ const computeRecalls = async (referenceDate: Date): Promise<RecallTasksResponse>
       .select('customer items billDate createdAt invoiceNumber total')
       .populate(
         'customer',
-        'name mobileNumber phone lastContactedAt lastContactType lastContactOutcome snoozedUntil nextAttemptAt contactPreference phoneInvalid noAnswerCount recallContacts',
+        'name mobileNumber phone lastContactedAt lastContactType lastContactOutcome lastContactNote snoozedUntil nextAttemptAt contactPreference phoneInvalid noAnswerCount recallContacts',
       )
       .populate({
         path: 'items',
@@ -973,6 +979,7 @@ export const logRecallOutcome = async (
   customer.lastContactedAt = now;
   customer.lastContactType = recallType;
   customer.lastContactOutcome = outcome;
+  customer.lastContactNote = options.note?.trim() || null;
 
   if (outcome === 'no_answer') {
     customer.noAnswerCount = (Number(customer.noAnswerCount) || 0) + 1;
@@ -988,7 +995,7 @@ export const logRecallOutcome = async (
 
   await customer.save();
   invalidateRecallCache();
-  await patchSnapshot(customerId, { kind: 'outcome', outcome, at: now, recallType, noAnswerCount: customer.noAnswerCount });
+  await patchSnapshot(customerId, { kind: 'outcome', outcome, at: now, recallType, noAnswerCount: customer.noAnswerCount, note: customer.lastContactNote });
 
   await MarketingEvent.create({
     eventType: channel === 'call' ? 'call_logged' : 'message_sent',
@@ -997,6 +1004,7 @@ export const logRecallOutcome = async (
       channel: channel === 'call' ? 'phone_call' : 'manual_whatsapp',
       recallType,
       outcome,
+      ...(options.note?.trim() ? { note: options.note.trim() } : {}),
       ...(options.staff ? { staff: options.staff } : {}),
       contactedAt: now,
     },

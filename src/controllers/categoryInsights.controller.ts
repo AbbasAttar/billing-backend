@@ -51,7 +51,7 @@ export const getOpticsInsights = async (req: Request, res: Response, next: NextF
       FittingJob.find({ date: { $gte: prevFrom, $lte: prevTo } }).lean(),
       FittingJob.find({ billed: false }).lean(),
       FittingParty.find({}).lean(),
-      FittingStatement.find({}).select('party total status paidAt').lean(),
+      FittingStatement.find({}).select('party total status paidAt payments').lean(),
     ]);
     res.json({
       from: from.toISOString(), to: now.toISOString(),

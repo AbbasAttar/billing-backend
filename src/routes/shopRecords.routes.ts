@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction, Router } from 'express';
 import { changeStockCount, getStockCounts, listDayCloses, saveDayClose } from '../services/shopRecords';
+import { applyStockCount, listStockFixes } from '../services/stockFix';
 
 const run = (work: (req: Request) => Promise<unknown>) => async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -17,4 +18,6 @@ dayCloseRoutes.put('/:day', run((req) => saveDayClose(req.params.day, req.body, 
 
 export const stockCountRoutes = Router();
 stockCountRoutes.get('/', run(() => getStockCounts()));
+stockCountRoutes.get('/fixes', run((req) => listStockFixes(Number(req.query.limit) || 30)));
+stockCountRoutes.post('/:kind/apply', run((req) => applyStockCount(req.params.kind, req.body, (req as any).user?.email)));
 stockCountRoutes.patch('/:kind', run((req) => changeStockCount(req.params.kind, req.body)));

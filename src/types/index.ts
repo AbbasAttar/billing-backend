@@ -111,6 +111,10 @@ export interface CreateInvoiceInput {
     | 'flyers'
     | 'repeat'
     | 'other';
+  /** Made by the screen; the bill gets this id, so sending it twice makes one bill. */
+  clientBillId?: string;
+  /** The bill was written without internet: find the customer by this mobile number first. */
+  matchMobile?: boolean;
   packagingCost?: number;
   paymentProcessingFee?: number;
   items: CreateInvoiceItemInput[];

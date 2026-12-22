@@ -9,7 +9,8 @@ import {
   fittingLensKind,
 } from '../models/FittingJob.model';
 import { FittingRateCard, loadFittingRates, fittingRateFor } from '../models/FittingRateCard.model';
-import { FittingStatement, FittingStatementLine, MIN_FITTING_STATEMENT_TOTAL } from '../models/FittingStatement.model';
+import { FittingStatement, FittingStatementLine, MIN_FITTING_STATEMENT_TOTAL, leftOn, receivedOn } from '../models/FittingStatement.model';
+import { addFittingPayment, clearFittingPayments, removeFittingPayment, settleFittingStatement } from '../services/fittingPayments';
 import { InvoiceItem } from '../models/InvoiceItem.model';
 import { buildDirectLabItem } from './wholesalerQueue.controller';
 
@@ -41,7 +42,7 @@ export const getParties = async (_req: Request, res: Response, next: NextFunctio
         openTotal: jobs.reduce((s: number, j: any) => s + (j.total || 0), 0),
         pricingPending: jobs.filter((j: any) => !j.total).length,
         unpaidStatements: statements.length,
-        unpaidTotal: statements.reduce((s: number, st: any) => s + (st.total || 0), 0),
+        unpaidTotal: statements.reduce((s: number, st: any) => s + leftOn(st), 0),
         lastJobAt: jobs.reduce((d: any, j: any) => (!d || new Date(j.date) > new Date(d) ? j.date : d), null),
       };
     });
@@ -393,22 +394,18 @@ export const getStatement = async (req: Request, res: Response, next: NextFuncti
   }
 };
 
-// PATCH /api/fitting/statements/:id { status: 'paid'|'unpaid', paymentMethod?, paymentNote?, paidAt?, sent? }
+// PATCH /api/fitting/statements/:id { payment: { id, amount, method, date, note } } | { removePayment } | { status: 'paid'|'unpaid' } | { sent }
 export const updateStatement = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const b = req.body ?? {};
-    const update: Record<string, any> = {};
-    if (b.sent) update.sentAt = new Date();
-    if (b.status === 'paid') {
-      update.status = 'paid';
-      update.paidAt = b.paidAt ? new Date(b.paidAt) : new Date();
-      update.paymentMethod = b.paymentMethod || 'cash';
-      update.paymentNote = b.paymentNote?.trim() || undefined;
-    } else if (b.status === 'unpaid') {
-      update.status = 'unpaid';
-      update.paidAt = null;
-    }
-    const saved = await FittingStatement.findByIdAndUpdate(req.params.id, { $set: update }, { new: true });
+    const id = String(req.params.id);
+    let saved: any = null;
+    if (b.payment) saved = await addFittingPayment(id, b.payment);
+    else if (b.removePayment) saved = await removeFittingPayment(id, String(b.removePayment));
+    else if (b.status === 'paid') saved = await settleFittingStatement(id, b);
+    else if (b.status === 'unpaid') saved = await clearFittingPayments(id);
+    if (b.sent) saved = await FittingStatement.findByIdAndUpdate(id, { $set: { sentAt: new Date() } }, { new: true });
+    if (!saved && !b.sent) saved = await FittingStatement.findById(id).lean();
     if (!saved) {
       res.status(404).json({ message: 'Statement not found.' });
       return;
@@ -429,6 +426,10 @@ export const deleteStatement = async (req: Request, res: Response, next: NextFun
     }
     if (statement.status === 'paid') {
       res.status(409).json({ message: 'A paid statement cannot be removed; mark it unpaid first.' });
+      return;
+    }
+    if (receivedOn(statement) > 0) {
+      res.status(409).json({ message: 'Money was received on this statement; take the payment off first.' });
       return;
     }
     await FittingJob.updateMany({ statement: req.params.id }, { $set: { billed: false, statement: null } });

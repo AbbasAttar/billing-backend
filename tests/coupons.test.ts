@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { amountFor, couponProblem, fitProblem, normalizeCode, randomCode, refillMessage, refillOffer } from '../src/services/coupons';
+import { amountFor, callOfferMessage, couponProblem, fitProblem, normalizeCode, randomCode, refillMessage, refillOffer } from '../src/services/coupons';
 
 const attar = { _id: 'g1', type: 'attar', name: 'Gulab', variants: [{ label: 'Grade 1', sellPrice: 600 }, { label: 'Grade 2', sellPrice: 250 }] };
 const perfume = { _id: 'p1', type: 'perfume', name: 'Aura 80ml', variants: [{ label: '80ml', sellPrice: 1200 }] };
@@ -90,5 +90,20 @@ describe('using a code on a bill', () => {
     expect(fitProblem(tester, [{ type: 'fragrance', fragrance: 'x', quantity: 0.25, price: 400 }])).toMatch(/12 ml attar or a full perfume/);
     expect(fitProblem(tester, [{ type: 'fragrance', fragrance: 'x', quantity: 1, price: 400 }])).toBeNull();
     expect(fitProblem(tester, [{ type: 'frame', quantity: 1, price: 900 }])).toMatch(/12 ml attar/);
+  });
+});
+
+describe('offers given on a call', () => {
+  const c = { status: 'issued', expiresAt: new Date(Date.now() + 864e5), customer: 'c1', kind: 'amount', amount: 200, target: { any: true, minBill: 1500 } } as any;
+  const line = (type: string, price: number) => ({ type, quantity: 1, price });
+  it('work on any item once the bill is big enough, for that customer only', () => {
+    expect(couponProblem(c, 'c1', [line('frame', 1000), line('opticalLens', 600)])).toBeNull();
+    expect(couponProblem(c, 'c1', [line('frame', 1000)])).toMatch('₹1,500 or more');
+    expect(couponProblem(c, 'c2', [line('frame', 2000)])).toMatch('another customer');
+    expect(fitProblem({ ...c, target: { any: true } }, [line('fragrance', 150)])).toMatch('smaller than the offer');
+  });
+  it('the message has the code, the amount and the day', () => {
+    const m = callOfferMessage('test rana', { amount: 200, minBill: 1500 }, 'AOH-K7M2', new Date('2027-01-06T18:29:59Z'));
+    for (const x of ['Test ji', '₹200 off', 'AOH-K7M2', '₹1,500', '6 Jan']) expect(m).toContain(x);
   });
 });

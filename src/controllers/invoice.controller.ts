@@ -252,6 +252,17 @@ export const createInvoice = async (req: Request, res: Response, next: NextFunct
     const body: CreateInvoiceInput = req.body;
     const { customer: customerIdRaw, customerName, customerMobile, customerAddress, items, discount = 0, billDate: billDateRaw } = body;
 
+    // The screen names the bill, so sending it again (no answer, or no internet at first) never makes a second one.
+    const wantedId = body.clientBillId;
+    if (wantedId !== undefined && !(typeof wantedId === 'string' && /^bill-[A-Za-z0-9-]{16,60}$/.test(wantedId))) {
+      res.status(400).json({ message: 'The bill id is not valid.' });
+      return;
+    }
+    if (wantedId && (await Invoice.findById(wantedId).lean())) {
+      await respondWithInvoice(res, wantedId, 200);
+      return;
+    }
+
     // ── 1. Validate the whole request before anything is written ──────────────
     if (!items || items.length === 0) {
       res.status(400).json({ message: 'At least one item is required.' });
@@ -415,7 +426,13 @@ export const createInvoice = async (req: Request, res: Response, next: NextFunct
         res.status(404).json({ message: 'Customer not found.' });
         return;
       }
-    } else if (!customerName?.trim()) {
+    } else if (body.matchMobile && /^\d{10}$/.test(customerMobile ?? '')) {
+      // Written without internet: the customer may already be in the list.
+      const same: any[] = await Customer.find({ mobileNumber: customerMobile }).lean();
+      const name = (customerName ?? '').trim().toLowerCase();
+      existingCustomer = same.find((c) => String(c.name ?? '').trim().toLowerCase() === name) ?? (same.length === 1 ? same[0] : null);
+    }
+    if (!existingCustomer && !customerName?.trim()) {
       res.status(400).json({ message: 'customerName is required when creating a new customer.' });
       return;
     }
@@ -482,8 +499,11 @@ export const createInvoice = async (req: Request, res: Response, next: NextFunct
     const fy = financialYear(billDate);
 
     // ── 3. One transaction: every write lands together or not at all ─────────
+    let madeNow = true;
     const invoiceId = await runModelTransaction(async (t) => {
       // Reads first (Firestore requires all reads before writes).
+      madeNow = !(wantedId && (await t.get<any>(Invoice, wantedId)));
+      if (!madeNow) return wantedId!;
       const [counter] = await t.query<any>(InvoiceCounter, { year: fy }, 1);
       // Follow-up coupon: read and checked inside the transaction, so a code can only be used once.
       const couponCode = body.couponCode ? normalizeCode(body.couponCode) : null;
@@ -688,7 +708,7 @@ export const createInvoice = async (req: Request, res: Response, next: NextFunct
       for (const [id, stock] of contactStock) await t.update(ContactLens, id, { stock }, contacts.get(id) ?? null);
 
       // Invoice items, already linked to the invoice being created.
-      const invoiceDocId = t.newId(Invoice);
+      const invoiceDocId = wantedId ?? t.newId(Invoice);
       const itemIds: string[] = [];
       let totalCogs = 0;
 
@@ -866,7 +886,7 @@ export const createInvoice = async (req: Request, res: Response, next: NextFunct
 
     // ── 4. Follow-ups that may fail without affecting the bill ───────────────
     try {
-      await createPendingPurchasesForInvoice(invoiceId);
+      if (madeNow) await createPendingPurchasesForInvoice(invoiceId);
     } catch (purchaseErr) {
       console.warn('[createInvoice] Auto-create pending purchase error:', purchaseErr);
     }

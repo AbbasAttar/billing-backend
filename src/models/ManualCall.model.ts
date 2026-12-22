@@ -11,6 +11,8 @@ export interface IManualCall extends BaseDoc {
   dueDay: string;
   status: 'open' | 'done';
   outcome?: string | null;
+  /** What they said. */
+  answerNote?: string | null;
   noAnswerCount?: number;
   doneAt?: Date | null;
   createdBy?: string;

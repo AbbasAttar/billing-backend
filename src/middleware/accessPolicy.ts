@@ -61,8 +61,10 @@ const ADMIN_ONLY: Array<[RegExp, RegExp]> = [
   // Sales performance data shown on analytics tabs.
   [/^GET$/, /^\/(frames|fragrances|lens-stock)\/(trends|sold|demand|revenue-summary)$/],
   [/^GET$/, /^\/optical-lenses\/analytics$/],
+  [/^POST$/, /^\/coupons\/offer$/], // any amount, so the owner only
   [/^GET$/, /^\/coupons$/], // coupon report: money given away
   [/^GET$/, /^\/lens-pricing\/quote-history$/],
+  [/^GET$/, /^\/lens-catalog\/raises$/],
   // Pricing rules, price books, markup, coatings and lens lists are configuration (staff may still look prices
   // up via GET, POST /match and POST /resolve).
   [/^(POST|PUT|PATCH)$/, /^\/(coatings|lens-options)(\/.*)?$/],

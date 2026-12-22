@@ -26,6 +26,22 @@ describe('recurring bills', () => {
     expect(unwrap(b)).toMatchObject({ dueRemaining: 0, paidInstallments: 1, status: 'active' });
   });
 
+  it('takes more when the bill came higher, and keeps the new amount only when asked', () => {
+    const wifi = { ...rent, amount: 540, dueRemaining: 540 };
+    const once = unwrap(applyRecurringPayment(wifi, 560, undefined, { newUsual: false }));
+    expect([once.dueRemaining, once.amount]).toEqual([0, 540]);
+    const kept = unwrap(applyRecurringPayment(wifi, 560, undefined, { newUsual: true }));
+    expect([kept.dueRemaining, kept.amount]).toEqual([0, 560]);
+    expect(unwrap(reverseRecurringPayment(once, { amount: 560, cycle: once.cycle, completedInstallment: true })).dueRemaining).toBe(540);
+    expect(applyRecurringPayment({ ...wifi, kind: 'installment', totalInstallments: 5 }, 560, undefined, { newUsual: false }).ok).toBe(false);
+  });
+  it('a bill that changes every month is done with one payment, lower or higher', () => {
+    const wifi = { ...rent, amount: 560, dueRemaining: 560 };
+    for (const n of [540, 580]) {
+      const r = unwrap(applyRecurringPayment(wifi, n, undefined, { newUsual: false, whole: true }));
+      expect([r.dueRemaining, r.amount]).toEqual([0, n]);
+    }
+  });
   it('refuses paying more than is due, or when nothing is due', () => {
     expect(applyRecurringPayment(rent, 30000).ok).toBe(false);
     expect(applyRecurringPayment({ ...rent, dueRemaining: 0 }, 100).ok).toBe(false);

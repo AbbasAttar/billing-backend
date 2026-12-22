@@ -5,6 +5,10 @@ export type CouponKind = 'amount' | 'tester';
 
 /** What a bill must contain for the coupon to apply. */
 export interface CouponTarget {
+  /** Offers made on a call: good on any item. */
+  any?: boolean;
+  /** The bill must come to at least this much. */
+  minBill?: number | null;
   /** Same fragrance (refill offers). Missing on new-arrival testers: any full-size fragrance qualifies. */
   fragranceId?: string | null;
   /** Same grade / size option, when the product has options. */

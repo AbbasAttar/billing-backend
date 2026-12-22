@@ -127,6 +127,11 @@ export interface CouponLine {
 /** Why the bill's lines don't fit the coupon's product and size, or null when they do. */
 export function fitProblem(c: Pick<ICoupon, 'target' | 'kind' | 'amount'>, lines: CouponLine[]): string | null {
   const t = c.target || {};
+  if (t.any) {
+    const sum = lines.reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.price) || 0), 0);
+    if (t.minBill && sum < t.minBill) return `This offer needs a bill of ${rs(t.minBill)} or more.`;
+    return sum < c.amount ? 'The bill is smaller than the offer.' : null;
+  }
   const fits = lines.filter((l) => {
     if (l.type !== 'fragrance') return false;
     if (t.fragranceId && idOf(l.fragrance) !== String(t.fragranceId)) return false;
@@ -143,6 +148,40 @@ export function fitProblem(c: Pick<ICoupon, 'target' | 'kind' | 'amount'>, lines
     return 'The item is cheaper than the coupon.';
   }
   return null;
+}
+
+export function callOfferMessage(name: string, o: { amount: number; minBill?: number | null }, code: string, until: Date): string {
+  return [
+    `${firstName(name)} ji, aapke liye khaas offer: *${rs(o.amount)} off* 🙂`,
+    `Code *${code}* dikhaiye${o.minBill ? `, ${rs(o.minBill)} ya zyada ke bill par` : ' — chashma, sunglass, attar ya perfume, kisi par bhi'}.`,
+    `Sirf ${day(until)} tak. ${SIGN}`,
+  ].join('\n');
+}
+
+/** An offer the owner gives on a call: his own amount and days, good on any item, for that customer only. */
+export async function issueCallOffer(customerId: string, body: any): Promise<ICoupon> {
+  const amount = Math.round(Number(body?.amount));
+  const days = Math.round(Number(body?.days ?? 15));
+  const minBill = body?.minBill ? Math.round(Number(body.minBill)) : null;
+  if (!(amount >= 10 && amount <= 5000)) throw new CouponError(400, 'The offer must be ₹10 to ₹5,000.');
+  if (!(days >= 1 && days <= 90)) throw new CouponError(400, 'The offer can last 1 to 90 days.');
+  if (minBill !== null && !(minBill > amount)) throw new CouponError(400, 'The smallest bill must be more than the offer.');
+  const customer: any = await Customer.findById(customerId).lean();
+  if (!customer) throw new CouponError(404, 'Customer not found.');
+  const open = await activeCoupons(customerId);
+  if (open.length) throw new CouponError(409, `They already have ${open[0].code}: ${open[0].label}, until ${day(new Date(open[0].expiresAt))}.`);
+
+  const issuedAt = new Date();
+  const expiresAt = new Date(issuedAt.getTime() + days * 86_400_000);
+  expiresAt.setUTCHours(18, 29, 59, 999); // end of that day, India time
+  let code = randomCode();
+  for (let i = 0; i < 5 && (await Coupon.findById(code).lean()); i++) code = randomCode();
+  const name = customer.name || 'Customer';
+  return (await Coupon.create({
+    _id: code, code, customer: customerId, customerName: name, phone: customer.mobileNumber || '', recallType: 'call_offer', kind: 'amount', amount,
+    label: `${rs(amount)} off${minBill ? ` on ${rs(minBill)} or more` : ''}`,
+    target: { any: true, minBill }, message: callOfferMessage(name, { amount, minBill }, code, expiresAt), issuedAt, expiresAt, status: 'issued',
+  } as any)) as any;
 }
 
 /** Why the coupon cannot be used on this bill, or null when it can. */

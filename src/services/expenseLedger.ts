@@ -20,10 +20,12 @@ const sumDue = (parts: RecurringPart[]) => money(parts.reduce((t, p) => t + p.du
 type Result<T> = { ok: true; state: T; completedInstallment?: boolean } | { ok: false; error: string };
 
 /**
- * Partial or full payment against the current cycle. Paying more than is due is refused.
+ * Partial or full payment against the current cycle. Paying more than is due is refused,
+ * unless `extra` says the bill itself came higher this time (not for loans, where more means another installment).
  * Split bills need the part being paid (index into parts).
  */
-export function applyRecurringPayment(s: RecurringState, pay: number, part?: number): Result<RecurringState> {
+export function applyRecurringPayment(s: RecurringState, pay: number, part?: number, extra?: { newUsual: boolean; /** The amount changes every month: this payment is the whole bill, whatever was expected. */ whole?: boolean }): Result<RecurringState> {
+  const higher = !!extra && s.kind !== 'installment';
   if (s.status === 'completed')
     return { ok: false, error: s.kind === 'one_time' ? 'Already paid' : 'All installments are already paid' };
   if (!(pay > 0)) return { ok: false, error: 'amount must be greater than 0' };
@@ -35,14 +37,17 @@ export function applyRecurringPayment(s: RecurringState, pay: number, part?: num
     const p = part !== undefined ? parts[part] : undefined;
     if (!p) return { ok: false, error: 'Choose which part of the bill you are paying' };
     if (p.due <= 0) return { ok: false, error: `${p.label} is already paid this cycle` };
-    if (pay > p.due + 0.001) return { ok: false, error: `Only ₹${p.due} is due on ${p.label}` };
-    parts = parts.map((x, i) => (i === part ? { ...x, due: money(Math.max(0, x.due - pay)) } : x));
+    if (!higher && pay > p.due + 0.001) return { ok: false, error: `Only ₹${p.due} is due on ${p.label}` };
+    const more = extra?.newUsual ? Math.max(0, pay - p.due) : 0;
+    parts = parts.map((x, i) => (i === part ? { ...x, amount: money(x.amount + more), due: money(Math.max(0, x.due - pay)) } : x));
     dueRemaining = sumDue(parts);
   } else {
-    if (pay > s.dueRemaining + 0.001) return { ok: false, error: `Only ₹${s.dueRemaining} is due this cycle` };
-    dueRemaining = money(Math.max(0, s.dueRemaining - pay));
+    if (!higher && pay > s.dueRemaining + 0.001) return { ok: false, error: `Only ₹${s.dueRemaining} is due this cycle` };
+    dueRemaining = extra?.whole && s.kind === 'ongoing' ? 0 : money(Math.max(0, s.dueRemaining - pay));
   }
-  if (dueRemaining > 0) return { ok: true, state: { ...s, parts, dueRemaining } };
+  // The same higher amount from next month on.
+  const amount = extra?.whole && s.kind === 'ongoing' && !parts?.length ? money(s.amount - s.dueRemaining + pay) : !extra?.newUsual ? s.amount : parts?.length ? money(parts.reduce((t, p) => t + p.amount, 0)) : money(s.amount + Math.max(0, pay - s.dueRemaining));
+  if (dueRemaining > 0) return { ok: true, state: { ...s, amount, parts, dueRemaining } };
 
   const paidInstallments = s.paidInstallments + 1;
   const done =
@@ -50,7 +55,7 @@ export function applyRecurringPayment(s: RecurringState, pay: number, part?: num
   return {
     ok: true,
     completedInstallment: true,
-    state: { ...s, parts, dueRemaining: 0, paidInstallments, status: done ? 'completed' : 'active' },
+    state: { ...s, amount, parts, dueRemaining: 0, paidInstallments, status: done ? 'completed' : 'active' },
   };
 }
 
