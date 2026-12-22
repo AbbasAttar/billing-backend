@@ -115,7 +115,7 @@ const kind = (it: InsightItem): 'wholesale' | 'frame' | 'fragrance' | 'lens' | '
   if (it.wholesaleItem || it.type === 'wholesale') return 'wholesale';
   if (it.frame || it.type === 'frame') return 'frame';
   if (it.fragrance || it.type === 'fragrance') return 'fragrance';
-  if (it.opticalLens || it.isCustomLens || it.type === 'opticalLens' || it.lensType) return 'lens';
+  if (it.opticalLens || it.isCustomLens || it.type === 'opticalLens' || it.type === 'contactLens' || it.lensType) return 'lens';
   return 'other';
 };
 

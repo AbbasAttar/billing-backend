@@ -12,6 +12,9 @@ export interface IInvoiceItem extends BaseDoc {
   fragrance?: string | any;
   /** Wholesale line: id of the WholesaleItem plus name/unit snapshot. */
   wholesaleItem?: string;
+  /** Contact lens line: id of the ContactLens; `itemName` carries its name and power. */
+  contactLens?: string;
+  contactPower?: string;
   itemName?: string;
   unit?: string;
   eye?: 'left' | 'right' | 'both';
@@ -57,9 +60,11 @@ export interface IInvoiceItem extends BaseDoc {
   fulfilledQty?: number | null;
   sentToWholesaler?: boolean;
   wholesalerOrderDate?: Date | null;
-  labStatus?: 'pending' | 'sent' | 'received' | 'fitted' | 'cancelled';
+  /** completed = the customer has it; off the lab board. */
+  labStatus?: 'pending' | 'sent' | 'received' | 'fitted' | 'completed' | 'cancelled';
   labReceivedDate?: Date | null;
   labFittedDate?: Date | null;
+  labCompletedDate?: Date | null;
   rightSpherical?: number | null;
   rightCylinder?: number | null;
   rightAxis?: number | null;
@@ -76,7 +81,7 @@ export interface IInvoiceItem extends BaseDoc {
   updatedAt?: Date;
 }
 
-const CLOSED_LAB_STATUSES = ['received', 'fitted', 'cancelled'];
+const CLOSED_LAB_STATUSES = ['received', 'fitted', 'completed', 'cancelled'];
 
 const isSet = (v: unknown) => v !== undefined && v !== null;
 

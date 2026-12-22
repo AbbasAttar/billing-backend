@@ -3,6 +3,7 @@ import { Customer } from '../models/Customer.model';
 import { Invoice } from '../models/Invoice.model';
 import { InvoiceItem } from '../models/InvoiceItem.model';
 import { tokenSearch, SEARCH_MARKERS } from '../services/tokenSearch';
+import { NO_TOTALS, totalsByCustomer } from '../services/customerTotals';
 
 export const getAllCustomers = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -212,5 +213,36 @@ export const getCustomerSummary = async (req: Request, res: Response, next: Next
     });
   } catch (error) {
     next(error);
+  }
+};
+
+// ── GET /api/customers/overview ──────────────────────────────────────────────
+/** Every customer with bills, spend, dues and last visit, for the admin directory. */
+export const getCustomersOverview = async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const [customers, invoices] = await Promise.all([
+      Customer.find({}).select('name mobileNumber address dateOfBirth notes contactPreference phoneInvalid createdAt').lean(),
+      Invoice.find({}).select('customer total payments billDate createdAt').lean(),
+    ]);
+    const totals = totalsByCustomer(invoices as any[]);
+    res.json(
+      (customers as any[]).map((c) => {
+        const id = String(c._id);
+        return {
+          _id: id,
+          name: c.name,
+          mobileNumber: c.mobileNumber ?? '',
+          address: c.address ?? '',
+          dateOfBirth: c.dateOfBirth ?? null,
+          notes: c.notes ?? '',
+          contactPreference: c.contactPreference ?? 'auto',
+          phoneInvalid: !!c.phoneInvalid,
+          createdAt: c.createdAt ?? null,
+          ...(totals.get(id) ?? NO_TOTALS),
+        };
+      }),
+    );
+  } catch (err) {
+    next(err);
   }
 };

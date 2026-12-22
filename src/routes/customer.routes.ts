@@ -7,11 +7,13 @@ import {
   updateCustomer,
   deleteCustomer,
   getCustomerSummary,
+  getCustomersOverview,
 } from '../controllers/customer.controller';
 
 const router = Router();
 
 router.get('/search', searchCustomers);
+router.get('/overview', getCustomersOverview);
 router.get('/', getAllCustomers);
 router.get('/:id/summary', getCustomerSummary);
 router.get('/:id', getCustomerById);

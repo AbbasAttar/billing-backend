@@ -193,6 +193,8 @@ async function buildLabQueueQuery(statusFilter: string): Promise<Record<string, 
       query.labStatus = { $in: ['received', 'fitted'] };
     } else if (statusFilter === 'fitted') {
       query.labStatus = 'fitted';
+    } else if (statusFilter === 'completed') {
+      query.labStatus = 'completed';
     }
     return query;
   }
@@ -211,7 +213,7 @@ async function buildLabQueueQuery(statusFilter: string): Promise<Record<string, 
     ],
   };
   if (statusFilter === 'pending') {
-    query.labStatus = { $nin: ['received', 'fitted', 'cancelled'] };
+    query.labStatus = { $nin: ['received', 'fitted', 'completed', 'cancelled'] };
   } else if (statusFilter === 'sent') {
     query.sentToWholesaler = true;
     query.labStatus = { $in: ['sent', 'pending'] };
@@ -219,6 +221,8 @@ async function buildLabQueueQuery(statusFilter: string): Promise<Record<string, 
     query.labStatus = { $in: ['received', 'fitted'] };
   } else if (statusFilter === 'fitted') {
     query.labStatus = 'fitted';
+  } else if (statusFilter === 'completed') {
+    query.labStatus = 'completed';
   }
   return query;
 }
@@ -638,8 +642,8 @@ export const createDirectLabOrder = async (
 
     for (const orderData of rawOrders) {
       const itemDoc = buildDirectLabItem(orderData);
-      await itemDoc.save();
-      createdItems.push(itemDoc);
+      // save() of a new doc returns the stored one; itemDoc itself has no id.
+      createdItems.push(await itemDoc.save());
     }
 
     res.status(201).json({
@@ -780,7 +784,7 @@ export const markSentToWholesaler = async (
 };
 
 // ── PATCH /api/wholesaler-queue/status ─────────────────────────────────────────
-// Updates labStatus to 'received', 'fitted', or 'cancelled'
+// Moves jobs to any step, one or many at once. 'pending' takes back a send: the job is to order again.
 export const updateLabOrderStatus = async (
   req: Request,
   res: Response,
@@ -800,7 +804,7 @@ export const updateLabOrderStatus = async (
       return;
     }
 
-    if (!['pending', 'sent', 'received', 'fitted', 'cancelled'].includes(status)) {
+    if (!['pending', 'sent', 'received', 'fitted', 'completed', 'cancelled'].includes(status)) {
       res.status(400).json({ message: 'Invalid status value.' });
       return;
     }
@@ -818,6 +822,18 @@ export const updateLabOrderStatus = async (
     } else if (status === 'fitted') {
       updateDoc.labFittedDate = now;
       updateDoc.fulfillmentSource = 'stock';
+    } else if (status === 'completed') {
+      updateDoc.labCompletedDate = now;
+    } else if (status === 'pending') {
+      updateDoc.sentToWholesaler = false;
+      updateDoc.wholesalerOrderDate = null;
+      updateDoc.fulfillmentSource = 'ordered';
+      // Drop the purchase lines its send logged, or sending again would count them twice.
+      const keys = cleanIds.flatMap((id) => [`${id}_re`, `${id}_le`, `${id}_be`]);
+      for (let i = 0; i < keys.length; i += 30) {
+        await PurchaseEntry.deleteMany({ importedFrom: { $in: keys.slice(i, i + 30) }, status: 'pending' });
+      }
+      invalidateInvoiceLookupCache();
     } else if (status === 'sent') {
       updateDoc.sentToWholesaler = true;
       updateDoc.wholesalerOrderDate = now;

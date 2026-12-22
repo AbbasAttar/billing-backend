@@ -146,8 +146,8 @@ export const createJob = async (req: Request, res: Response, next: NextFunction)
         customerPhone: party.phone,
         notes: ['Fitting job', b.labOrder.notes].filter(Boolean).join(' · '),
       });
-      await item.save();
-      labItem = idOf(item);
+      // The stored doc carries the id; `item` does not.
+      labItem = idOf(await item.save());
     }
 
     const frameType = FITTING_FRAME_TYPES.includes(b.frameType) ? b.frameType : 'full';

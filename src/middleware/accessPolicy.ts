@@ -34,6 +34,7 @@ const STAFF_AREAS = [
   'lens-catalog', // brand coatings, products and add-ons; staff may read and compare
   'wholesaler-queue',
   'fitting', // lens fitting jobs for other opticians
+  'coupons', // follow-up offer codes: make, check and use on a bill
   'purchases',
   'customer-requirements',
   'notifications',
@@ -60,6 +61,7 @@ const ADMIN_ONLY: Array<[RegExp, RegExp]> = [
   // Sales performance data shown on analytics tabs.
   [/^GET$/, /^\/(frames|fragrances|lens-stock)\/(trends|sold|demand|revenue-summary)$/],
   [/^GET$/, /^\/optical-lenses\/analytics$/],
+  [/^GET$/, /^\/coupons$/], // coupon report: money given away
   [/^GET$/, /^\/lens-pricing\/quote-history$/],
   // Pricing rules, price books, markup, coatings and lens lists are configuration (staff may still look prices
   // up via GET, POST /match and POST /resolve).
@@ -78,7 +80,7 @@ export function requiredRole(method: string, path: string): StaffRole {
   const p = path.replace(/\/+$/, '') || '/';
 
   if (m === 'GET' && STAFF_DASHBOARD.test(p)) return 'staff';
-  if ((m === 'POST') && /^\/dashboard\/recalls\/(mark-sent|snooze|outcome|preference)$/.test(p)) return 'staff';
+  if ((m === 'POST') && /^\/dashboard\/recalls\/(mark-sent|snooze|outcome|preference|manual|manual\/[^/]+\/outcome)$/.test(p)) return 'staff';
 
   const area = p.split('/')[1] ?? '';
   if (!STAFF_AREAS.includes(area)) return 'admin';

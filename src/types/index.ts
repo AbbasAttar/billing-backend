@@ -31,6 +31,19 @@ export interface CreateWholesaleItemInput {
   costPrice?: number;
 }
 
+export interface CreateContactLensItemInput {
+  type: 'contactLens';
+  contactLens?: string;
+  /** Snapshot of the name (with the eye power) at billing time. */
+  itemName?: string;
+  unit?: string;
+  /** Eye power written for this box, e.g. "RE -2.00, LE -1.75". */
+  contactPower?: string;
+  quantity: number;
+  price: number;
+  costPrice?: number;
+}
+
 export interface CreateOpticalLensItemInput {
   type: "opticalLens";
   eye?: "left" | "right" | "both";
@@ -78,9 +91,12 @@ export type CreateInvoiceItemInput =
   | CreateFrameItemInput
   | CreateFragranceItemInput
   | CreateWholesaleItemInput
+  | CreateContactLensItemInput
   | CreateOpticalLensItemInput;
 
 export interface CreateInvoiceInput {
+  /** Handing over: `done` when the customer takes everything now, `waiting` with the day promised otherwise. */
+  pickup?: { state?: string; promisedDay?: string | null };
   customer?: string;          // ObjectId if existing customer
   customerName?: string;
   customerAddress?: string;
@@ -105,6 +121,7 @@ export interface CreateInvoiceInput {
     method: 'cash' | 'online';
   }>;
   discount?: number;          // optional discount in rupees (default 0)
+  couponCode?: string;        // follow-up coupon (AOH-K7M2); its amount is part of discount
   billDate?: string;          // ISO date string (default: today)
   /** Items the customer brings back from earlier bills, credited against this bill. */
   returns?: Array<{

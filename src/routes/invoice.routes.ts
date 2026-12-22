@@ -16,6 +16,8 @@ import {
   pushToExcel,
   downloadTodayExcel,
   logDemand,
+  getOpenPickups,
+  setPickup,
 } from '../controllers/invoice.controller';
 import {
   getMergedInvoices,
@@ -32,6 +34,7 @@ router.get('/today-excel', downloadTodayExcel);
 router.get('/merged/page', getMergedInvoicesPage);
 router.get('/merged', getMergedInvoices);
 router.get('/search', searchInvoices);
+router.get('/pickups', getOpenPickups);
 router.get('/customer/:customerId', getInvoicesByCustomer);
 router.get('/', getAllInvoices);
 router.get('/:id', getInvoiceById);
@@ -40,6 +43,7 @@ router.put('/:id', updateInvoice);
 // Counter opened WhatsApp with the bill message (review funnel's "sent" step).
 router.post('/:id/whatsapp-sent', recordBillSent);
 router.patch('/:id/payment', addPayment);
+router.patch('/:id/pickup', setPickup);
 router.patch('/:id/payment/:paymentIndex', updatePayment);
 router.delete('/:id/payment/:paymentIndex', deletePayment);
 router.post('/:id/items', addItemToInvoice);

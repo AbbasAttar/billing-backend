@@ -23,6 +23,7 @@ import {
   setRecallPreference,
 } from '../controllers/dashboard.controller';
 import { listCounterPayouts } from '../controllers/expenseLedger.controller';
+import { createManualCall, deleteManualCall, getManualCalls, manualCallOutcome } from '../controllers/manualCall.controller';
 
 const router = Router();
 
@@ -34,6 +35,10 @@ router.post('/recalls/mark-sent', markRecallSent);
 router.post('/recalls/snooze',  snoozeRecall);
 router.post('/recalls/outcome', logRecallOutcome);
 router.post('/recalls/preference', setRecallPreference);
+router.get('/recalls/manual', getManualCalls);
+router.post('/recalls/manual', createManualCall);
+router.post('/recalls/manual/:id/outcome', manualCallOutcome);
+router.delete('/recalls/manual/:id', deleteManualCall);
 router.get('/opportunity-score', getOpportunityScore);
 router.get('/profit-leakage',   getProfitLeakage);
 router.get('/command-center',   getCommandCenter);

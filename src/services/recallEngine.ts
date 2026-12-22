@@ -168,8 +168,10 @@ export interface RecallTask {
   lastItemSummary: string;
   /** Other recalls due at the same time; handled in the same contact. */
   otherReasons: { recallType: RecallType; label: string }[];
-  /** What to say on the call. */
+  /** What to say on the call (Hindi). */
   callScript: string;
+  /** The same call in English. */
+  callScriptEn: string;
   /** Full WhatsApp message for this recall. */
   messageText: string;
   waLink: string;
@@ -357,6 +359,9 @@ const pickNewArrivals = (
       !boughtIds.has(idOf(f) as string) &&
       inStock(f),
   );
+  // Only what they buy: perfume for perfume buyers, attar for attar buyers (other types only if none).
+  const sameType = candidates.filter((f) => types.has(f.type));
+  if (sameType.length) candidates.splice(0, candidates.length, ...sameType);
   const recent = candidates.filter((f) => added(f) >= cutoff);
   const pool = recent.length >= PITCH_MAX ? recent : candidates;
 
@@ -374,30 +379,27 @@ const pickNewArrivals = (
 const pitchLabel = (p: RecallPitchProduct) => (p.detail && p.timesBought ? `${p.name} – ${p.detail}` : p.name);
 
 // ── Messages ────────────────────────────────────────────────────────────────
+//
+// Short Hindi + English: the name and the point in the first line (that is all a WhatsApp
+// notification shows), one easy reply, no long links. Fragrance offers with a coupon code are
+// written by services/coupons.ts when staff send them; these are the plain follow-ups.
 
-const SIGN_OFF = `Attarwala Optical House, Dahod
+const SIGN_OFF = `– Attarwala, Dahod`;
+const first = (name: string) => (String(name || '').trim().split(/\s+/)[0] || 'Ji').replace(/^./, (c) => c.toUpperCase());
+/** "attar" / "perfume"…: what the customer actually buys, never a guess. */
+const kindWord = (t?: string) => (t ? t : 'fragrance');
+
+const refillMessage = (name: string, picks: RecallPitchProduct[], kind = 'fragrance') =>
+  `${first(name)} ji, aapka *${picks[0]?.name ?? kind}* ${kind} khatam hone wala hoga? 🙂
+Reply YES, hum pack karke ready rakh denge. ${SIGN_OFF}`;
+
+const newArrivalMessage = (name: string, _last: RecallPitchProduct | undefined, picks: RecallPitchProduct[], kind = 'fragrance') =>
+  `${first(name)} ji, naya ${kind} aaya hai — *${picks[0]?.name ?? ''}*${picks[0]?.price ? ` (₹${picks[0].price} se)` : ''} 🌸
+Aakar try kijiye, ya reply kijiye. ${SIGN_OFF}`;
+
+const followUpMessage = (name: string) => `${first(name)} ji, call par baat hui thi — yeh rahi hamari location. Milte hain! 🙂
+
 📍 ${STORE_MAPS_LINK}`;
-
-const refillMessage = (name: string, picks: RecallPitchProduct[]) => `Assalamu Alaikum / Namaste ${name}! 🌸
-
-Hope you are enjoying ${picks.map(pitchLabel).join(', ')} from Attarwala. Your bottle may be running low — we have it in stock and can keep it ready for you.
-
-Reply "REFILL" and we'll pack it, or drop by and try a complimentary tester of our new arrivals.
-
-${SIGN_OFF}`;
-
-const newArrivalMessage = (name: string, last: RecallPitchProduct | undefined, picks: RecallPitchProduct[]) => `Assalamu Alaikum / Namaste ${name}! ✨
-
-New fragrances just arrived at Attarwala.${last ? ` Since you enjoyed ${last.name}, we think you'll love:` : ' Handpicked for you:'}
-${picks.map((p) => `• ${p.name}${p.price ? ` – from ₹${p.price}` : ''}`).join('\n')}
-
-Visit us to try them, or reply and we'll suggest one for you.
-
-${SIGN_OFF}`;
-
-const followUpMessage = (name: string) => `Hi ${name}, as discussed on the call — here is our store location. See you soon!
-
-${SIGN_OFF}`;
 
 interface MessageContext {
   name: string;
@@ -405,56 +407,47 @@ interface MessageContext {
   item: string;
   refillPicks: RecallPitchProduct[];
   newPicks: RecallPitchProduct[];
+  /** Type the customer buys (attar / perfume…), from their bills. */
+  kind: string;
 }
 
 /** Call script (what staff say) and WhatsApp message for each recall type. */
-const MESSAGES: Record<RecallType, (c: MessageContext) => { script: string; message: string }> = {
+const MESSAGES: Record<RecallType, (c: MessageContext) => { script: string; scriptEn: string; message: string }> = {
   frame_fit_check: (c) => ({
     script: `Namaste ${c.name}ji, Attarwala Optical se bol rahe hain. ${c.days} din pehle aapne ${c.item} liya tha — chashma theek fit ho raha hai? Naak ya kaan par dabav to nahi? Kabhi bhi aa jaiye, free adjustment kar denge.`,
-    message: `Namaste ${c.name}! Thank you for choosing Attarwala Optical House. 👓
-
-How are your new spectacles fitting? If they press on the nose or ears or slip down, visit us any time for a free adjustment.
-
-${SIGN_OFF}`,
+    scriptEn: `Hello ${c.name}ji, this is Attarwala Optical. You bought ${c.item} ${c.days} days ago. Do the glasses fit well? Any pressure on the nose or ears? Come any time, we will adjust them for free.`,
+    message: `${first(c.name)} ji, naya chashma theek fit ho raha hai? 👓
+Naak ya kaan par dabav ho to aaiye — free adjustment, 5 minute. ${SIGN_OFF}`,
   }),
   frame_maintenance: (c) => ({
     script: `Namaste ${c.name}ji, Attarwala Optical se. Aapke chashme ko 6 mahine ho gaye — screw tight, nose-pad aur ultrasonic cleaning free mein kar dete hain. Is hafte kab aa sakte hain?`,
-    message: `Namaste ${c.name}! It has been about 6 months since you bought your spectacles from Attarwala Optical House. 👓
-
-Visit us for a complimentary screw tightening, nose-pad check and ultrasonic cleaning — it takes just a few minutes.
-
-${SIGN_OFF}`,
+    scriptEn: `Hello ${c.name}ji, this is Attarwala Optical. Your glasses are 6 months old. We tighten the screws, change the nose pads and clean them for free. When can you come this week?`,
+    message: `${first(c.name)} ji, aapke chashme ka free service due hai 👓
+Screw tight + nose-pad + cleaning, 5 minute, koi charge nahi. Kab aa sakte ho? ${SIGN_OFF}`,
   }),
   eye_test: (c) => ({
     script: `Namaste ${c.name}ji, Attarwala Optical se. Aapka last eye checkup lagbhag ek saal pehle hua tha — number badal sakta hai. Free eye test ke liye is hafte aa jaiye, aapka purana record hamare paas hai.`,
-    message: `Namaste ${c.name}! Your yearly eye check-up is due at Attarwala Optical House. 👁️
-
-Vision can change over a year. Visit us for a free eye test — your previous prescription is saved with us.
-
-${SIGN_OFF}`,
+    scriptEn: `Hello ${c.name}ji, this is Attarwala Optical. Your last eye test was about a year ago, and the number can change. Please come this week for a free eye test. We have your old record.`,
+    message: `${first(c.name)} ji, aapke number ko 1 saal ho gaya 👁️
+Is hafte free eye test karwa lijiye — 10 minute. ${SIGN_OFF}`,
   }),
   frame_upgrade: (c) => ({
     script: `Namaste ${c.name}ji, Attarwala Optical se. Aapka chashma ab lagbhag ${Math.round(c.days / 30)} mahine purana hai — frame theek hai? Naye designs aaye hain, WhatsApp par photos bheje hain.`,
-    message: `Namaste ${c.name}! It has been a while since you got your spectacles from Attarwala Optical House. 👓
-
-Is your frame still in good shape? If you are thinking of a new look, our latest designs have arrived — reply and we'll send photos, or drop by to try them on.
-
-${SIGN_OFF}`,
+    scriptEn: `Hello ${c.name}ji, this is Attarwala Optical. Your glasses are now about ${Math.round(c.days / 30)} months old. Is the frame fine? New designs have come, and we have sent photos on WhatsApp.`,
+    message: `${first(c.name)} ji, naye frame designs aaye hain 👓
+Reply kijiye, photos bhej denge — ya aakar try kijiye. ${SIGN_OFF}`,
   }),
   fragrance_refill: (c) => ({
-    script: `Assalamu Alaikum / Namaste ${c.name}ji, Attarwala se. Aapne ${c.refillPicks[0]?.name ?? c.item} liya tha — khatam hone wala hoga? Pack karke ready rakh dein? Naye attar bhi aaye hain, aakar try kar lijiye.`,
-    message: c.refillPicks.length > 0 ? refillMessage(c.name, c.refillPicks) : refillMessage(c.name, [{ fragranceId: '', name: c.item }]),
+    script: `Assalamu Alaikum / Namaste ${c.name}ji, Attarwala se. Aapne ${c.refillPicks[0]?.name ?? c.item} ${c.kind} liya tha — khatam hone wala hoga? Pack karke ready rakh dein? Naye ${c.kind} bhi aaye hain, aakar try kar lijiye.`,
+    scriptEn: `Hello ${c.name}ji, this is Attarwala. You bought ${c.refillPicks[0]?.name ?? c.item} ${c.kind}. Is it running out? Shall we pack one and keep it ready? New ${c.kind} have also come, please come and try them.`,
+    message: refillMessage(c.name, c.refillPicks.length ? c.refillPicks : [{ fragranceId: '', name: c.item }], c.kind),
   }),
   fragrance_new: (c) => ({
-    script: `Assalamu Alaikum / Namaste ${c.name}ji, Attarwala se. Naye attar aur perfume aaye hain${c.newPicks[0] ? ` — jaise ${c.newPicks[0].name}` : ''}. WhatsApp par details bheji hain, kabhi aakar try kar lijiye.`,
-    message:
-      c.newPicks.length > 0
-        ? newArrivalMessage(c.name, c.refillPicks[0], c.newPicks)
-        : `Assalamu Alaikum / Namaste ${c.name}! ✨
-
-Hope you are enjoying your fragrance from Attarwala. Looking for your next favourite scent? Visit us to explore our attars and perfumes, or reply for a recommendation.
-
-${SIGN_OFF}`,
+    script: `Assalamu Alaikum / Namaste ${c.name}ji, Attarwala se. Naye ${c.kind} aaye hain${c.newPicks[0] ? ` — jaise ${c.newPicks[0].name}` : ''}. WhatsApp par details bheji hain, kabhi aakar try kar lijiye.`,
+    scriptEn: `Hello ${c.name}ji, this is Attarwala. New ${c.kind} have come${c.newPicks[0] ? `, like ${c.newPicks[0].name}` : ''}. We have sent details on WhatsApp. Please come and try them some time.`,
+    message: c.newPicks.length
+      ? newArrivalMessage(c.name, c.refillPicks[0], c.newPicks, c.kind)
+      : `${first(c.name)} ji, naye ${c.kind} aaye hain 🌸 Aakar try kijiye. ${SIGN_OFF}`,
   }),
 };
 
@@ -470,7 +463,7 @@ const SNAPSHOT_DOC = 'recalls';
 const SNAPSHOT_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 const SNAPSHOT_MAX_BYTES = 900_000;
 /** Bump when the response shape changes, so an older stored snapshot is recomputed. */
-const SNAPSHOT_VERSION = 3;
+const SNAPSHOT_VERSION = 5;
 // Stored gzipped (base64): the plain JSON is several hundred KB, close to the document size limit.
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -886,10 +879,11 @@ const makeTask = (
   const refillPicks: RecallPitchProduct[] = bought.slice(0, PITCH_MAX).map(({ type: _t, gender: _g, ...p }) => p);
   const newPicks = isFragrance ? pickNewArrivals(catalog, bought, referenceDate) : [];
 
-  const { script, message } = MESSAGES[due.type]({ name: entry.name, days: due.days, item: due.item, refillPicks, newPicks });
+  const kind = kindWord(bought[0]?.type);
+  const { script, scriptEn, message } = MESSAGES[due.type]({ name: entry.name, days: due.days, item: due.item, refillPicks, newPicks, kind });
   const follow = followUpMessage(entry.name);
-  const refillText = refillPicks.length > 0 ? refillMessage(entry.name, refillPicks) : null;
-  const newText = newPicks.length > 0 ? newArrivalMessage(entry.name, refillPicks[0], newPicks) : null;
+  const refillText = refillPicks.length > 0 ? refillMessage(entry.name, refillPicks, kind) : null;
+  const newText = newPicks.length > 0 ? newArrivalMessage(entry.name, refillPicks[0], newPicks, kind) : null;
 
   return {
     customerId: entry.customerId,
@@ -905,6 +899,7 @@ const makeTask = (
     lastItemSummary: due.item,
     otherReasons: others.map((o) => ({ recallType: o.type, label: RECALL_RULES[o.type].label })),
     callScript: script,
+    callScriptEn: scriptEn,
     messageText: message,
     waLink: buildWaLink(entry.phone, message),
     followUp: { messageText: follow, waLink: buildWaLink(entry.phone, follow) },

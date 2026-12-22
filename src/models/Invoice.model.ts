@@ -1,5 +1,7 @@
 import { createFirestoreModel, BaseDoc } from '../lib/firestoreModel';
 
+import { isPickupOpen, type IPickup } from '../services/pickup';
+
 export interface IPayment {
   date: Date;
   amount: number;
@@ -36,6 +38,8 @@ export interface IInvoice extends BaseDoc {
   items: string[] | any[];
   subtotal: number;
   discount: number;
+  /** Follow-up coupon used on this bill; its amount is part of `discount` (the rest is manual). */
+  coupon?: { code: string; amount: number; label: string; kind: 'amount' | 'tester' } | null;
   total: number;
   mrpTotal?: number;
   storePriceTotal?: number;
@@ -46,6 +50,10 @@ export interface IInvoice extends BaseDoc {
   returnCredit?: number;
   billDate: Date;
   billClearDate?: Date;
+  /** Handing over to the customer (see services/pickup.ts). Not on bills made before it existed. */
+  pickup?: IPickup | null;
+  /** Derived: goods not handed over yet. Lets the pickup list be a native Firestore query. */
+  pickupOpen?: boolean;
   invoiceNumber?: string;
   acquisitionSource?: AcquisitionSource;
   totalCogs?: number;
@@ -84,5 +92,6 @@ export const Invoice = createFirestoreModel<IInvoice>('invoices', {
   beforeWrite: (payload) => {
     const derived = computeInvoiceDueFields(payload);
     if (derived) Object.assign(payload, derived);
+    if (payload.pickup !== undefined) payload.pickupOpen = isPickupOpen(payload.pickup);
   },
 });

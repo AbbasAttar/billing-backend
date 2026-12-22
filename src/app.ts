@@ -18,6 +18,7 @@ import fragranceRoutes from './routes/fragrance.routes';
 import frameRoutes from './routes/frame.routes';
 import invoiceItemRoutes from './routes/invoiceItem.routes';
 import invoiceRoutes from './routes/invoice.routes';
+import couponRoutes from './routes/coupon.routes';
 import analyticsRoutes from './routes/analytics.routes';
 import dashboardRoutes from './routes/dashboard.routes';
 import cashflowRoutes from './routes/cashflow.routes';
@@ -75,8 +76,8 @@ const allowedOrigins = env.CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Bo
 // Only origins this project controls. Firebase site names and project ids are globally unique,
 // so these patterns cannot be claimed by someone else (unlike a bare `*.web.app` match).
 const ownedOriginPatterns = [
-  /^https:\/\/(www\.)?attarwalaopticalhouse\.com$/,
-  /^https:\/\/(attarwala-46200|attarwala-admin)(--[a-z0-9-]+)?\.(web\.app|firebaseapp\.com)$/,
+  /^https:\/\/(www\.|admin\.)?attarwalaopticalhouse\.com$/,
+  /^https:\/\/(attarwala-46200|attarwala-admin|attarwala-counter)(--[a-z0-9-]+)?\.(web\.app|firebaseapp\.com)$/,
   /^https:\/\/[a-z0-9-]+--attarwala-46200\.[a-z0-9-]+\.hosted\.app$/,
 ];
 const localOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
@@ -158,6 +159,7 @@ adminRouter.use('/wholesale-items', wholesaleItemRoutes);
 adminRouter.use('/frames', frameRoutes);
 adminRouter.use('/invoice-items', invoiceItemRoutes);
 adminRouter.use('/invoices', invoiceRoutes);
+adminRouter.use('/coupons', couponRoutes); // follow-up offer codes
 adminRouter.use('/analytics', analyticsRoutes);
 adminRouter.use('/dashboard', dashboardRoutes);
 adminRouter.use('/cashflow', cashflowRoutes);

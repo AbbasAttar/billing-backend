@@ -23,6 +23,16 @@ describe('recall rules', () => {
     expect(r.calls[0]).toMatchObject({ recallType: 'frame_fit_check', kind: 'service', channel: 'call' });
   });
 
+  it('gives every call a Hindi and an English script', () => {
+    const r = buildRecallTasks([bill(customer(), 10, [frame]), bill(customer(), 360, [frame, lens]), bill(customer(), 50, [attar()])], [], today);
+    for (const t of all(r)) {
+      expect(t.callScript).toBeTruthy();
+      expect(t.callScriptEn).toMatch(/^Hello Asha/);
+      expect(t.callScriptEn).not.toMatch(/undefined|aapka|chashma/);
+    }
+    expect(r.calls.find((t) => t.recallType === 'frame_fit_check')?.callScriptEn).toContain('10 days ago');
+  });
+
   it('sends the frame upgrade on WhatsApp and the eye test as a call', () => {
     const r = buildRecallTasks([bill(customer(), 600, [frame]), bill(customer(), 360, [frame, lens])], [], today);
     expect(r.messages.map((t) => t.recallType)).toEqual(['frame_upgrade']);

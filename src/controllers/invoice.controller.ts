@@ -10,6 +10,9 @@ import { Frame } from '../models/Frame.model';
 import { Fragrance } from '../models/Fragrance.model';
 import { WholesaleItem } from '../models/WholesaleItem.model';
 import { applyWsStock, resolveWsTarget, wholesaleReadIds } from '../services/wholesaleStock';
+import { ContactLens } from '../models/ContactLens.model';
+import { contactLensName, moveBoxes } from '../services/contactLensStock';
+import { changePickup } from '../services/pickup';
 import { applyRecipeStock, recipeFor, recipeIngredientIds } from '../services/recipeStock';
 import { frameVariantName, moveFrameStock, moveOptionStock, productCost, restoreFrameLine } from '../services/invoiceLineProduct';
 import { cleanFrameAttrs, learnFromSale, saleSnapshot } from '../services/frameAttributes';
@@ -18,6 +21,8 @@ import { financialYear, formatInvoiceNo } from '../utils/invoiceNumber';
 import { InvoiceCounter } from '../models/InvoiceCounter.model';
 import { LensStock } from '../models/LensStock.model';
 import { ModelTx, runModelTransaction } from '../lib/firestoreModel';
+import { Coupon } from '../models/Coupon.model';
+import { couponProblem, fitProblem, normalizeCode, RELEASE_COUPON } from '../services/coupons';
 import { PurchaseEntry } from '../models/PurchaseEntry.model';
 import { createPendingPurchasesForInvoice, invalidateInvoiceLookupCache } from './purchaseEntry.controller';
 import type { CreateInvoiceInput, CreateInvoiceItemInput, DemandLogInput } from '../types';
@@ -61,6 +66,9 @@ function validateItems(items: CreateInvoiceItemInput[]): string | null {
     }
     if (typeof item.price !== 'number' || item.price < 0) {
       return `Item ${i + 1}: price must be a non-negative number.`;
+    }
+    if (item.type === 'contactLens' && !isValidId(item.contactLens) && !item.itemName?.trim()) {
+      return `Item ${i + 1}: pick the contact lens.`;
     }
     if (item.type === 'opticalLens') {
       const hasLegacyEyeValues =
@@ -270,6 +278,12 @@ export const createInvoice = async (req: Request, res: Response, next: NextFunct
       billDate = new Date();
     }
 
+    const pickupChange = body.pickup ? changePickup(null, body.pickup) : null;
+    if (pickupChange && 'error' in pickupChange) {
+      res.status(400).json({ message: pickupChange.error });
+      return;
+    }
+
     const subtotal = items.reduce((sum, i) => sum + i.quantity * i.price, 0);
     if (discount > subtotal) {
       res.status(400).json({ message: 'Discount cannot be greater than the subtotal.' });
@@ -410,7 +424,7 @@ export const createInvoice = async (req: Request, res: Response, next: NextFunct
     // Catalog lenses and referenced prescriptions are resolved before the transaction.
     const catalogLens = new Map<number, { existingId?: string; filter: CatalogLensFilter }>();
     const referencedRx = new Map<number, any>();
-    const productIds = { frames: new Set<string>(), fragrances: new Set<string>(), wholesale: new Set<string>() };
+    const productIds = { frames: new Set<string>(), fragrances: new Set<string>(), wholesale: new Set<string>(), contacts: new Set<string>() };
 
     for (const [i, item] of items.entries()) {
       if (item.type === 'opticalLens') {
@@ -438,6 +452,8 @@ export const createInvoice = async (req: Request, res: Response, next: NextFunct
         productIds.fragrances.add(idOf(item.fragrance));
       } else if (item.type === 'wholesale' && isValidId(item.wholesaleItem)) {
         productIds.wholesale.add(idOf(item.wholesaleItem));
+      } else if (item.type === 'contactLens' && isValidId(item.contactLens)) {
+        productIds.contacts.add(idOf(item.contactLens));
       }
     }
 
@@ -469,7 +485,17 @@ export const createInvoice = async (req: Request, res: Response, next: NextFunct
     const invoiceId = await runModelTransaction(async (t) => {
       // Reads first (Firestore requires all reads before writes).
       const [counter] = await t.query<any>(InvoiceCounter, { year: fy }, 1);
+      // Follow-up coupon: read and checked inside the transaction, so a code can only be used once.
+      const couponCode = body.couponCode ? normalizeCode(body.couponCode) : null;
+      const coupon = couponCode ? await t.get<any>(Coupon, couponCode) : null;
+      if (couponCode) {
+        if (!coupon) throw new InvoiceHttpError(400, `Coupon ${couponCode} not found. Check the code.`);
+        const problem = couponProblem(coupon, isValidId(customerIdRaw) ? idOf(customerIdRaw) : null, items as any[]);
+        if (problem) throw new InvoiceHttpError(400, problem);
+        if (discount + 0.001 < coupon.amount) throw new InvoiceHttpError(400, `The discount must include the coupon's ₹${coupon.amount}.`);
+      }
       const frames = await t.getMany<any>(Frame, [...productIds.frames]);
+      const contacts = await t.getMany<any>(ContactLens, [...productIds.contacts]);
       // Wholesale lines point at the fragrance catalogue (or, on old bills, at an old wholesale item).
       const wsRead = wholesaleReadIds([...productIds.wholesale]);
       const wholesaleItems = await t.getMany<any>(WholesaleItem, wsRead.legacyIds);
@@ -527,6 +553,7 @@ export const createInvoice = async (req: Request, res: Response, next: NextFunct
       const frameUpdates = new Map<string, any>();
       const fragranceUpdates = new Map<string, any>();
       const wholesaleStock = new Map<string, number>();
+      const contactStock = new Map<string, number>();
 
       // Returned frames go back on the shelf (before this bill's frames come off).
       for (const p of returnPlans) {
@@ -627,6 +654,11 @@ export const createInvoice = async (req: Request, res: Response, next: NextFunct
               if (!item.unit) enhanced.unit = ws.unit;
             }
           }
+        } else if (item.type === 'contactLens' && isValidId(item.contactLens)) {
+          const id = idOf(item.contactLens);
+          const lens = contacts.get(id);
+          moveBoxes(id, lens, -(item.quantity || 1), contactStock);
+          if (!item.itemName) enhanced.itemName = contactLensName(lens);
         }
         resolved.push(enhanced);
       }
@@ -653,6 +685,7 @@ export const createInvoice = async (req: Request, res: Response, next: NextFunct
       for (const [id, update] of frameUpdates) await t.update(Frame, id, { $set: update }, frames.get(id) ?? null);
       for (const [id, update] of fragranceUpdates) await t.update(Fragrance, id, { $set: update }, fragrances.get(id) ?? null);
       for (const [id, stock] of wholesaleStock) await t.update(WholesaleItem, id, { stock }, wholesaleItems.get(id) ?? null);
+      for (const [id, stock] of contactStock) await t.update(ContactLens, id, { stock }, contacts.get(id) ?? null);
 
       // Invoice items, already linked to the invoice being created.
       const invoiceDocId = t.newId(Invoice);
@@ -671,6 +704,8 @@ export const createInvoice = async (req: Request, res: Response, next: NextFunct
             costPrice = variant?.costPrice || frag?.costPrice || 0;
           } else if (item.type === 'wholesale' && item.wholesaleItem) {
             costPrice = wholesaleItems.get(idOf(item.wholesaleItem))?.costPrice || 0;
+          } else if (item.type === 'contactLens' && item.contactLens) {
+            costPrice = contacts.get(idOf(item.contactLens))?.costPrice || 0;
           }
         }
         totalCogs += costPrice * item.quantity;
@@ -699,6 +734,12 @@ export const createInvoice = async (req: Request, res: Response, next: NextFunct
           if (isValidId(item.wholesaleItem)) doc.wholesaleItem = idOf(item.wholesaleItem);
           doc.itemName = item.itemName?.trim() || 'Wholesale item';
           doc.unit = item.unit?.trim() || 'bottle';
+        }
+        if (item.type === 'contactLens') {
+          if (isValidId(item.contactLens)) doc.contactLens = idOf(item.contactLens);
+          doc.itemName = item.itemName?.trim() || 'Contact lens';
+          doc.unit = item.unit?.trim() || 'box';
+          if (item.contactPower?.trim()) doc.contactPower = item.contactPower.trim();
         }
         if (item.type === 'opticalLens') {
           doc.opticalLens = item._resolvedOpticalLens || item.opticalLens;
@@ -771,6 +812,7 @@ export const createInvoice = async (req: Request, res: Response, next: NextFunct
           subtotal,
           discount,
           total,
+          ...(coupon ? { coupon: { code: couponCode, amount: coupon.amount, label: coupon.label, kind: coupon.kind } } : {}),
           ...(returnPlans.length
             ? {
                 returnCredit,
@@ -797,11 +839,27 @@ export const createInvoice = async (req: Request, res: Response, next: NextFunct
           isNewCustomer,
           visitNumber,
           ...(billClearDate ? { billClearDate } : {}),
+          ...(pickupChange && 'pickup' in pickupChange ? { pickup: pickupChange.pickup } : {}),
         },
         invoiceDocId,
       );
 
       await lensMoves.write();
+
+      if (coupon && couponCode) {
+        await t.update(
+          Coupon,
+          couponCode,
+          {
+            status: 'redeemed',
+            redeemedInvoice: invoiceDocId,
+            redeemedInvoiceNumber: invoiceNumber ?? null,
+            redeemedAt: new Date(),
+            redeemedBy: (req as any).user?.email ?? null,
+          },
+          coupon,
+        );
+      }
 
       return invoiceDocId;
     });
@@ -885,6 +943,9 @@ export const updateInvoice = async (req: Request, res: Response, next: NextFunct
         if (invoice.subtotal > 0 && discount === invoice.subtotal && discount !== invoice.discount && !isAdminRequest(req)) {
           throw new InvoiceHttpError(403, 'Only the owner can make a free (₹0) bill.');
         }
+        if (invoice.coupon?.amount && discount + 0.001 < invoice.coupon.amount) {
+          throw new InvoiceHttpError(400, `Discount can't go below the coupon's ₹${invoice.coupon.amount} (${invoice.coupon.code}).`);
+        }
         invoice.discount = discount;
         invoice.total = Math.max(0, invoice.subtotal - discount - returnCreditOf(invoice));
       }
@@ -942,6 +1003,35 @@ export const updateInvoice = async (req: Request, res: Response, next: NextFunct
     });
 
     await respondWithInvoice(res, String(req.params.id));
+  } catch (error) {
+    if (sendHttpError(error, res)) return;
+    next(error);
+  }
+};
+
+// ── Pickup: goods waiting for the customer ───────────────────────────────────
+
+/** GET /invoices/pickups — bills whose goods are not handed over yet, earliest promise first. */
+export const getOpenPickups = async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const open: any[] = await populateInvoice(Invoice.find({ pickupOpen: true } as any));
+    const day = (i: any) => i.pickup?.promisedDay || '9999-12-31';
+    res.json([...open].sort((a, b) => day(a).localeCompare(day(b))));
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** PATCH /invoices/:id/pickup — { state?, promisedDay?, told? } */
+export const setPickup = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const invoiceId = String(req.params.id);
+    await mutateInvoice(invoiceId, (invoice) => {
+      const change = changePickup(invoice.pickup, req.body ?? {});
+      if ('error' in change) throw new InvoiceHttpError(400, change.error);
+      invoice.pickup = change.pickup;
+    });
+    await respondWithInvoice(res, invoiceId);
   } catch (error) {
     if (sendHttpError(error, res)) return;
     next(error);
@@ -1095,6 +1185,8 @@ export const deleteInvoice = async (req: Request, res: Response, next: NextFunct
       if (!invoice) throw new InvoiceHttpError(404, 'Invoice not found');
       const itemIds: string[] = (invoice.items ?? []).map(idOf);
       const items = await t.getMany<any>(InvoiceItem, itemIds);
+      // A coupon used on this bill can be used again (until it expires).
+      const coupon = invoice.coupon?.code ? await t.get<any>(Coupon, invoice.coupon.code) : null;
 
       // Put frame pieces back (total and variant for newer lines, variant only for older ones).
       // Lines this bill took back from earlier bills: the return is undone with the bill.
@@ -1111,6 +1203,8 @@ export const deleteInvoice = async (req: Request, res: Response, next: NextFunct
       const wholesaleItems = await t.getMany<any>(WholesaleItem, wsRead.legacyIds);
       for (const old of wholesaleItems.values()) if (old?.migratedTo) wsRead.fragranceIds.add(String(old.migratedTo));
       const wsFragrances = await t.getMany<any>(Fragrance, [...wsRead.fragranceIds]);
+      const contactIds = [...items.values()].filter((i) => i.contactLens).map((i) => idOf(i.contactLens));
+      const contacts = await t.getMany<any>(ContactLens, [...new Set(contactIds)]);
       // Counter-stock lenses this bill recorded taking go back on the shelf.
       const lensMoves = new LensStockMoves(t);
       const lensTaken = [...items.values()].map((i) => i.lensStockTaken).filter((x) => x?.length);
@@ -1156,6 +1250,12 @@ export const deleteInvoice = async (req: Request, res: Response, next: NextFunct
       for (const [id, stock] of wholesaleStock) {
         await t.update(WholesaleItem, id, { stock }, wholesaleItems.get(id) ?? null);
       }
+      // Contact lens boxes go back too.
+      const contactStock = new Map<string, number>();
+      for (const item of items.values()) {
+        if (item.contactLens) moveBoxes(idOf(item.contactLens), contacts.get(idOf(item.contactLens)), item.quantity || 0, contactStock);
+      }
+      for (const [id, stock] of contactStock) await t.update(ContactLens, id, { stock }, contacts.get(id) ?? null);
       for (const [id, update] of fragranceStock) {
         await t.update(Fragrance, id, { $set: update }, wsFragrances.get(id) ?? null);
       }
@@ -1164,6 +1264,7 @@ export const deleteInvoice = async (req: Request, res: Response, next: NextFunct
         await t.update(InvoiceItem, lineId, { returnedQty: Math.max(0, (line?.returnedQty || 0) - qty) }, line ?? null);
       }
       await lensMoves.write();
+      if (coupon && coupon.redeemedInvoice === invoiceId) await t.update(Coupon, invoice.coupon.code, RELEASE_COUPON, coupon);
       for (const id of itemIds) t.delete(InvoiceItem, id);
       t.delete(Invoice, invoiceId);
     });
@@ -1355,6 +1456,8 @@ export const removeItemFromInvoice = async (req: Request, res: Response, next: N
         if (invoice.items.length <= 1) throw new InvoiceHttpError(400, 'Invoice must have at least one item');
         if (isNaN(index) || index < 0 || index >= invoice.items.length) throw new InvoiceHttpError(400, 'Invalid item index');
 
+        // The bill's coupon, read before any write: removing its item gives the coupon back.
+        const coupon = invoice.coupon?.code ? await t.get<any>(Coupon, invoice.coupon.code) : null;
         // A removed frame line puts its pieces back (read before any write).
         const removed = items.get(invoice.items[index]);
         // So does a counter-stock lens line, for the lenses it recorded taking.
@@ -1371,11 +1474,23 @@ export const removeItemFromInvoice = async (req: Request, res: Response, next: N
           const set = pending.get(frameId);
           if (set) await t.update(Frame, frameId, { $set: set }, frameDoc);
         }
+        if (removed?.contactLens) {
+          const lensId = idOf(removed.contactLens);
+          const lens = await t.get<any>(ContactLens, lensId);
+          const boxes = new Map<string, number>();
+          moveBoxes(lensId, lens, removed.quantity || 0, boxes);
+          if (boxes.has(lensId)) await t.update(ContactLens, lensId, { stock: boxes.get(lensId) }, lens);
+        }
 
         await lensMoves.write();
         const [removedId] = invoice.items.splice(index, 1);
         t.delete(InvoiceItem, removedId);
         items.delete(removedId);
+        if (invoice.coupon && coupon && fitProblem(coupon, [...items.values()])) {
+          invoice.discount = Math.max(0, (invoice.discount ?? 0) - (invoice.coupon.amount || 0));
+          if (coupon && coupon.redeemedInvoice === invoiceId) await t.update(Coupon, invoice.coupon.code, RELEASE_COUPON, coupon);
+          delete invoice.coupon;
+        }
         recalcFromItems(invoice, items);
       },
       { loadItems: true },
@@ -1479,7 +1594,7 @@ export const updateItemInInvoice = async (req: Request, res: Response, next: Nex
         // Lens source and counter stock (reads first). A line already on counter stock is not taken
         // again; switching it away puts its lenses back; switching to counter takes them (or refuses).
         const lensMoves = new LensStockMoves(t);
-        const isLensLine = !!existing && !existing.frame && !existing.fragrance && existing.type !== 'wholesale' &&
+        const isLensLine = !!existing && !existing.frame && !existing.fragrance && existing.type !== 'wholesale' && existing.type !== 'contactLens' &&
           (existing.type === 'opticalLens' || !!existing.lensType || !!existing.opticalLens);
         if (isLensLine) {
           const oldSource = sourceOfStored(existing);
@@ -1500,6 +1615,14 @@ export const updateItemInInvoice = async (req: Request, res: Response, next: Nex
           }
         }
         if (fragranceGrade !== undefined) update.fragranceGrade = fragranceGrade;
+        // Contact lens boxes follow a quantity change.
+        if (existing?.contactLens && (existing.quantity || 0) !== quantity) {
+          const lensId = idOf(existing.contactLens);
+          const lens = await t.get<any>(ContactLens, lensId);
+          const boxes = new Map<string, number>();
+          moveBoxes(lensId, lens, (existing.quantity || 0) - quantity, boxes);
+          if (boxes.has(lensId)) await t.update(ContactLens, lensId, { stock: boxes.get(lensId) }, lens);
+        }
         // Frame tags edited on a saved line: merged into its snapshot; model details also go to the frame.
         let frameLearn: { id: string; doc: any; set: Record<string, unknown> } | null = null;
         if (req.body.frameAttrs !== undefined && existing?.frame) {
@@ -1603,7 +1726,7 @@ export const downloadTodayExcel = async (req: Request, res: Response, next: Next
 
     for (const inv of invoices as any[]) {
       const customer = inv.customer as any;
-      const lensItems = (inv.items as any[]).filter((item: any) => !item.frame && !item.fragrance && item.type !== 'wholesale');
+      const lensItems = (inv.items as any[]).filter((item: any) => !item.frame && !item.fragrance && item.type !== 'wholesale' && item.type !== 'contactLens');
       for (const lensItem of lensItems) {
         rows.push({
           SHOP:    'AOH',
@@ -1673,7 +1796,7 @@ export const pushToExcel = async (req: Request, res: Response, next: NextFunctio
     }
 
     const customer = invoice.customer as any;
-    const lensItem = (invoice.items as any[]).find((item: any) => !item.frame && !item.fragrance && item.type !== 'wholesale');
+    const lensItem = (invoice.items as any[]).find((item: any) => !item.frame && !item.fragrance && item.type !== 'wholesale' && item.type !== 'contactLens');
     if (!lensItem) {
       res.status(400).json({ message: 'No optical lens item on this invoice' });
       return;
