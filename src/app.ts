@@ -67,6 +67,7 @@ import customerRequirementRoutes from './routes/customerRequirement.routes';
 import aiChatRoutes from './routes/aiChat.routes';
 import wholesaleItemRoutes from './routes/wholesaleItem.routes';
 import billFeedbackRoutes from './routes/billFeedback.routes';
+import { dayCloseRoutes, stockCountRoutes } from './routes/shopRecords.routes';
 import { handleWebhook } from './controllers/razorpay.controller';
 
 const app = express();
@@ -191,6 +192,8 @@ adminRouter.use('/saving-goals', savingGoalRoutes);
 adminRouter.use('/recurring-expenses', recurringExpenseRoutes);
 adminRouter.use('/contact-lenses', contactLensRoutes);
 adminRouter.use('/settings', siteSettingRoutes);
+adminRouter.use('/day-closes', dayCloseRoutes); // cash counted at the end of each day
+adminRouter.use('/stock-counts', stockCountRoutes); // shelf count in progress
 adminRouter.use('/blog', blogRoutes);
 adminRouter.use('/notifications', notificationRoutes);
 adminRouter.use('/debts', debtRoutes);

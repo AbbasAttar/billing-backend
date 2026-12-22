@@ -34,7 +34,13 @@ describe('moving lab jobs', () => {
   it('taking back a send makes the job unsent and drops its pending purchase lines', async () => {
     await call({ ids: ['a'], status: 'pending' });
     expect(lensUpdate()[2]).toMatchObject({ labStatus: 'pending', sentToWholesaler: false, wholesalerOrderDate: null });
-    expect(h.deletes).toEqual([['purchaseentries', { importedFrom: { $in: ['a_re', 'a_le', 'a_be'] }, status: 'pending' }]]);
+    expect(h.deletes).toEqual([['purchaseentries', { importedFrom: { $in: ['a', 'a_re', 'a_le', 'a_be'] }, status: 'pending' }]]);
+  });
+
+  it('a received lens receives only its own purchases', async () => {
+    await call({ ids: ['a'], status: 'received' });
+    const buys = h.updates.filter(([n]) => n === 'purchaseentries');
+    expect(buys).toEqual([['purchaseentries', { importedFrom: { $in: ['a', 'a_re', 'a_le', 'a_be'] }, status: 'pending' }, { status: 'received' }]]);
   });
 
   it('refuses an unknown step', async () => {

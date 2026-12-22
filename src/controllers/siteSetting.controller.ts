@@ -10,6 +10,8 @@ const ALLOWED_KEYS = [
   'default_collection_cycle_days',
   'allow_custom_collection_date',
   'lens_suppliers',
+  // Where each supplier gets the slip and how long they take: [{ name, group?, phone?, days? }]. A list, so removed fields go.
+  'lens_supplier_details',
 ] as const;
 type AllowedKey = (typeof ALLOWED_KEYS)[number];
 

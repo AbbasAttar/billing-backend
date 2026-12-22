@@ -783,6 +783,9 @@ export const markSentToWholesaler = async (
   }
 };
 
+/** `importedFrom` values of the purchase lines made from these lens items, one per eye. */
+const purchaseKeys = (ids: string[]) => ids.flatMap((id) => [id, `${id}_re`, `${id}_le`, `${id}_be`]);
+
 // ── PATCH /api/wholesaler-queue/status ─────────────────────────────────────────
 // Moves jobs to any step, one or many at once. 'pending' takes back a send: the job is to order again.
 export const updateLabOrderStatus = async (
@@ -815,10 +818,11 @@ export const updateLabOrderStatus = async (
 
     if (status === 'received') {
       updateDoc.labReceivedDate = now;
-      await PurchaseEntry.updateMany(
-        { status: 'pending' },
-        { $set: { status: 'received' } },
-      );
+      // Only the purchases these lenses made; other pending purchases have not come yet.
+      const keys = purchaseKeys(cleanIds);
+      for (let i = 0; i < keys.length; i += 30) {
+        await PurchaseEntry.updateMany({ importedFrom: { $in: keys.slice(i, i + 30) }, status: 'pending' }, { $set: { status: 'received' } });
+      }
     } else if (status === 'fitted') {
       updateDoc.labFittedDate = now;
       updateDoc.fulfillmentSource = 'stock';
@@ -829,7 +833,7 @@ export const updateLabOrderStatus = async (
       updateDoc.wholesalerOrderDate = null;
       updateDoc.fulfillmentSource = 'ordered';
       // Drop the purchase lines its send logged, or sending again would count them twice.
-      const keys = cleanIds.flatMap((id) => [`${id}_re`, `${id}_le`, `${id}_be`]);
+      const keys = purchaseKeys(cleanIds);
       for (let i = 0; i < keys.length; i += 30) {
         await PurchaseEntry.deleteMany({ importedFrom: { $in: keys.slice(i, i + 30) }, status: 'pending' });
       }
