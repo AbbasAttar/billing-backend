@@ -7,7 +7,7 @@ import {
   updateFragrance,
   archiveFragrance,
   deleteFragrance,
-  getFragranceRevenueSummary,
+  getFragranceRevenueSummary, getFragranceSales,
   mergeFragrance,
   markNotDuplicate,
   refillFragrance,
@@ -21,6 +21,7 @@ router.get('/presets', getFragrancePresets);
 router.put('/presets', updateFragrancePresets);
 router.get('/search', searchFragrances);
 router.get('/revenue-summary', getFragranceRevenueSummary);
+router.get('/sales', getFragranceSales);
 router.get('/', getAllFragrances);
 router.get('/:id', getFragranceById);
 router.post('/', createFragrance);

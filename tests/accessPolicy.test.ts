@@ -69,6 +69,7 @@ describe('access policy', () => {
     ['PATCH', '/frames/f1/archive'],
     ['GET', '/frames/sold'],
     ['GET', '/fragrances/revenue-summary'],
+    ['GET', '/fragrances/sales'],
     ['GET', '/optical-lenses/analytics'],
     ['GET', '/coupons'],
     ['POST', '/coatings'],

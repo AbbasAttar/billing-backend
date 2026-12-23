@@ -1,4 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
+import { WholesaleItem } from '../models/WholesaleItem.model';
+import { buildFragranceSales } from '../services/fragranceSales';
 import { mergePlan } from '../services/fragranceMerge';
 import { Fragrance } from '../models/Fragrance.model';
 import { InvoiceItem } from '../models/InvoiceItem.model';
@@ -51,6 +53,23 @@ export const getFragranceRevenueSummary = async (req: Request, res: Response, ne
       map[r._id.toString()] = { totalRevenue: r.totalRevenue, unitsSold: r.unitsSold, invoiceCount: r.invoiceCount };
     }
     res.json(map);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** GET /fragrances/sales?days=30 — what each fragrance has sold (all time without days). Owner only. */
+export const getFragranceSales = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const days = Number(req.query.days) || 0;
+    // Whole days in India, today included.
+    const from = days > 0 ? new Date(Date.parse(`${new Date(Date.now() + 330 * 60_000 - (days - 1) * 86_400_000).toISOString().slice(0, 10)}T00:00:00+05:30`)) : null;
+    const [invoices, fragrances, legacy] = await Promise.all([
+      Invoice.find(from ? { billDate: { $gte: from } } : {}).select({ billDate: 1, items: 1 }).populate('items').lean(),
+      Fragrance.find({}).select('name mergedInto').lean(),
+      WholesaleItem.find({}).select('migratedTo').lean(),
+    ]);
+    res.json(buildFragranceSales(invoices as any[], fragrances as any[], legacy as any[]));
   } catch (error) {
     next(error);
   }
