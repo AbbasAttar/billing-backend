@@ -1,11 +1,12 @@
-import Anthropic from '@anthropic-ai/sdk';
+import type Anthropic from '@anthropic-ai/sdk';
 import { env } from '../config/env';
 
 const MODEL = 'claude-haiku-4-5-20251001';
 
 let _client: Anthropic | null = null;
-function getClient(): Anthropic {
-  if (!_client) _client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+// Loaded on first use: it would slow down every start of the server.
+async function getClient(): Promise<Anthropic> {
+  if (!_client) _client = new (await import('@anthropic-ai/sdk')).default({ apiKey: env.ANTHROPIC_API_KEY });
   return _client;
 }
 
@@ -68,7 +69,7 @@ export async function generateReviewDraft(input: ReviewDraftInput): Promise<{ te
       input.avoid?.length ? `Write it differently from these earlier drafts:\n${input.avoid.map((d) => `- ${d}`).join('\n')}` : null,
     ].filter(Boolean).join('\n');
 
-    const response = await getClient().messages.create({
+    const response = await (await getClient()).messages.create({
       model: MODEL,
       max_tokens: 200,
       system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],

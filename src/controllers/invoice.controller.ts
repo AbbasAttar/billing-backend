@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { isAdminRequest } from '../middleware/auth';
-import * as XLSX from 'xlsx';
+import type * as XlsxLib from 'xlsx';
 import { Invoice, IPayment } from '../models/Invoice.model';
 import { InvoiceItem } from '../models/InvoiceItem.model';
 import { OpticalLens } from '../models/OpticalLens.model';
@@ -1766,11 +1766,12 @@ export const downloadTodayExcel = async (req: Request, res: Response, next: Next
       }
     }
 
+    const XLSX = await import('xlsx');
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.json_to_sheet(rows, {
       header: ['SHOP','INVOICE','NAME','DATE','LENS','RESPH','RECYL','REAXIS','READD','LESPH','LECYL','LEAXIS','LEADD'],
     });
-    applyDateFormat(ws);
+    applyDateFormat(XLSX, ws);
     XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
 
     const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
@@ -1795,7 +1796,7 @@ function toExcelDate(d: Date): number {
   return Math.round((d.getTime() - new Date(Date.UTC(1899, 11, 30)).getTime()) / 86400000);
 }
 
-function applyDateFormat(ws: XLSX.WorkSheet) {
+function applyDateFormat(XLSX: typeof XlsxLib, ws: XlsxLib.WorkSheet) {
   const ref = ws['!ref'];
   if (!ref) return;
   const range = XLSX.utils.decode_range(ref);
@@ -1840,10 +1841,11 @@ export const pushToExcel = async (req: Request, res: Response, next: NextFunctio
       LEADD: lensItem.leftAddition ?? '',
     };
 
+    const XLSX = await import('xlsx');
     const wb = XLSX.readFile(LENS_PRINT_PATH);
     const ws = wb.Sheets[wb.SheetNames[0]];
     XLSX.utils.sheet_add_json(ws, [row], { skipHeader: true, origin: -1 });
-    applyDateFormat(ws);
+    applyDateFormat(XLSX, ws);
     XLSX.writeFile(wb, LENS_PRINT_PATH);
 
     res.json({ message: 'Row added to lensPrint.xlsx', row });

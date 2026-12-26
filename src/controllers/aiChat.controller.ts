@@ -1,5 +1,4 @@
 import { Request, Response } from 'express';
-import { askGeminiDataChat } from '../services/geminiChat.service';
 
 export async function handleDataChat(req: Request, res: Response): Promise<void> {
   try {
@@ -13,6 +12,8 @@ export async function handleDataChat(req: Request, res: Response): Promise<void>
       return;
     }
 
+    // Loaded on first use: the Google AI library would slow down every start of the server.
+    const { askGeminiDataChat } = await import('../services/geminiChat.service');
     const result = await askGeminiDataChat(messages, prompt.trim());
 
     res.json({

@@ -1,12 +1,13 @@
-import Anthropic from '@anthropic-ai/sdk';
+import type Anthropic from '@anthropic-ai/sdk';
 import { env } from '../config/env';
 
 const MODEL = 'claude-haiku-4-5-20251001';
 
 // Singleton client — created once per process
 let _client: Anthropic | null = null;
-function getClient(): Anthropic {
-  if (!_client) _client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+// Loaded on first use: it would slow down every start of the server.
+async function getClient(): Promise<Anthropic> {
+  if (!_client) _client = new (await import('@anthropic-ai/sdk')).default({ apiKey: env.ANTHROPIC_API_KEY });
   return _client;
 }
 
@@ -74,7 +75,7 @@ export async function generateCampaignCopy(input: GenerateCopyInput): Promise<Ge
     throw new Error('ANTHROPIC_API_KEY is not configured');
   }
 
-  const client = getClient();
+  const client = await getClient();
 
   const segmentDesc = SEGMENT_CONTEXT[input.segmentKey] ?? input.segmentKey;
   const channelDesc = CHANNEL_CONTEXT[input.channel] ?? input.channel;

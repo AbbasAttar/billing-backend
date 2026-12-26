@@ -1,5 +1,6 @@
 import './config/timezone';
 import express from 'express';
+import compression from 'compression';
 import cors from 'cors';
 import { env, isProduction } from './config/env';
 import { connectDB } from './config/database';
@@ -97,8 +98,13 @@ app.use(
       return callback(null, false);
     },
     credentials: true,
+    // The browser asks permission before each new address; let it remember the answer (Chrome's longest is 2 hours).
+    maxAge: 7200,
   })
 );
+
+// Lists are big JSON and nothing in front of the function compresses them.
+app.use(compression());
 
 // Razorpay webhook must receive raw body for signature verification
 app.post('/api/razorpay/webhook', express.raw({ type: 'application/json' }), handleWebhook);
