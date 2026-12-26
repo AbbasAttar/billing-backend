@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { Campaign, CAMPAIGN_TYPES, CAMPAIGN_CHANNELS, CAMPAIGN_STATUSES, SEGMENT_KEYS } from '../models/Campaign.model';
+import { canMessage } from '../services/contactable';
 import { MarketingEvent } from '../models/MarketingEvent.model';
 import { Customer } from '../models/Customer.model';
 import { buildMarketingIntelligence } from '../services/marketingIntelligence';
@@ -151,7 +152,7 @@ export const sendCampaign = async (req: Request, res: Response, next: NextFuncti
     }
 
     const customers = await Customer.find({ _id: { $in: customerIds } })
-      .select('name mobileNumber')
+      .select('name mobileNumber contactPreference phoneInvalid')
       .lean();
 
     campaign.status = 'running';
@@ -165,6 +166,7 @@ export const sendCampaign = async (req: Request, res: Response, next: NextFuncti
     const results = await Promise.all(
       customers.map(async (c) => {
         if (!c.mobileNumber) return { customerId: c._id, status: 'skipped', reason: 'no phone' };
+        if (!canMessage(c)) return { customerId: c._id, status: 'skipped', reason: 'do not contact' };
 
         if (campaign.channel === 'whatsapp') {
           const result = await sendFreeFormMessage(

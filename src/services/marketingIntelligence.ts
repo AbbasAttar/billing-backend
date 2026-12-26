@@ -1,3 +1,4 @@
+import { blockedCustomerIds } from './contactable';
 import { Invoice } from '../models/Invoice.model';
 
 // ── Constants ────────────────────────────────────────────────────────────────
@@ -748,6 +749,10 @@ export const buildMarketingIntelligence = async (forceRefresh = false) => {
   // Sort by potential revenue descending
   opportunities.sort((a, b) => b.potentialRevenue - a.potentialRevenue);
 
+  // "Do not contact" holds here too, not only for calls.
+  const blocked = await blockedCustomerIds();
+  const ok = (c: { customerId: string }) => !blocked.has(c.customerId);
+
   const result = {
     generatedAt: new Date().toISOString(),
     summary: {
@@ -764,20 +769,20 @@ export const buildMarketingIntelligence = async (forceRefresh = false) => {
     opportunities,
     segments: {
       // Legacy segments — kept for automation rule compatibility
-      new: newCustomers.slice(0, 100),
-      vip: vipCustomers.slice(0, 100),
-      lost: lostCustomers.slice(0, 100),
-      atRisk: atRiskCustomers.slice(0, 100),
-      highDiscount: highDiscountCustomers.slice(0, 100),
-      crossSell: crossSellOpportunities.slice(0, 100),
+      new: newCustomers.filter(ok).slice(0, 100),
+      vip: vipCustomers.filter(ok).slice(0, 100),
+      lost: lostCustomers.filter(ok).slice(0, 100),
+      atRisk: atRiskCustomers.filter(ok).slice(0, 100),
+      highDiscount: highDiscountCustomers.filter(ok).slice(0, 100),
+      crossSell: crossSellOpportunities.filter(ok).slice(0, 100),
       // Business-action segments
-      fragranceNeverOptical: fragranceNeverOptical.slice(0, 100),
-      eyeTestDue: eyeTestDue.slice(0, 100),
-      cheapFrameUpgrade: cheapFrameUpgrade.slice(0, 100),
-      blueCutUpgrade: blueCutUpgrade.slice(0, 100),
-      premiumPerfumeUpgrade: premiumPerfumeUpgrade.slice(0, 100),
-      inactive120: inactive120.slice(0, 100),
-      birthdayThisMonth: birthdayThisMonth.slice(0, 100),
+      fragranceNeverOptical: fragranceNeverOptical.filter(ok).slice(0, 100),
+      eyeTestDue: eyeTestDue.filter(ok).slice(0, 100),
+      cheapFrameUpgrade: cheapFrameUpgrade.filter(ok).slice(0, 100),
+      blueCutUpgrade: blueCutUpgrade.filter(ok).slice(0, 100),
+      premiumPerfumeUpgrade: premiumPerfumeUpgrade.filter(ok).slice(0, 100),
+      inactive120: inactive120.filter(ok).slice(0, 100),
+      birthdayThisMonth: birthdayThisMonth.filter(ok).slice(0, 100),
     },
   };
 

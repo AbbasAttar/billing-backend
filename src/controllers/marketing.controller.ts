@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { buildMarketingIntelligence } from '../services/marketingIntelligence';
 import { generateCampaignCopy } from '../services/aiCopy';
+import { blockedCustomerIds } from '../services/contactable';
 
 // ── In-memory cache (10 min TTL) ─────────────────────────────────────────────
 const CACHE_TTL_MS = 10 * 60 * 1_000;
@@ -65,7 +66,9 @@ export const getSegment = async (req: Request, res: Response, next: NextFunction
     }
 
     const intel = await getIntelligence();
-    const customers = intel.segments[segment as SegmentKey];
+    // Read now: the groups are kept for 10 minutes, and someone may have said stop since.
+    const blocked = await blockedCustomerIds();
+    const customers = intel.segments[segment as SegmentKey].filter((c) => !blocked.has(c.customerId));
 
     res.json({
       generatedAt: intel.generatedAt,

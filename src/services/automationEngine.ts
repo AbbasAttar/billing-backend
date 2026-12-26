@@ -4,6 +4,7 @@ import { Campaign } from '../models/Campaign.model';
 import { MarketingEvent } from '../models/MarketingEvent.model';
 import { Customer } from '../models/Customer.model';
 import { buildMarketingIntelligence } from './marketingIntelligence';
+import { canMessage } from './contactable';
 import { sendFreeFormMessage, buildWaLink } from './whatsapp';
 import type { Types } from 'mongoose';
 
@@ -88,7 +89,7 @@ export async function runAutomationRule(rule: IAutomationRule, prebuiltIntel?: a
     // 4. Fetch full customer docs for phone numbers
     const customerIds = eligible.map((c) => c.customerId);
     const customers = await Customer.find({ _id: { $in: customerIds } })
-      .select('name mobileNumber')
+      .select('name mobileNumber contactPreference phoneInvalid')
       .lean();
 
     const phoneMap = new Map<string, any>(customers.map((c: any) => [String(c._id), c]));
@@ -114,7 +115,7 @@ export async function runAutomationRule(rule: IAutomationRule, prebuiltIntel?: a
     await Promise.all(
       eligible.map(async (c) => {
         const doc = phoneMap.get(c.customerId);
-        if (!doc?.mobileNumber) {
+        if (!doc?.mobileNumber || !canMessage(doc)) {
           result.skipped += 1;
           return;
         }
