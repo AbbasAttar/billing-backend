@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   getPendingOrderItems,
   getLabQueueCount,
+  getLabHistory,
   markSentToWholesaler,
   getDailyWholesalerSummary,
   updateLabOrderStatus,
@@ -17,6 +18,9 @@ router.get('/', getPendingOrderItems);
 
 // GET  /api/wholesaler-queue/count?status=pending — count only (badges)
 router.get('/count', getLabQueueCount);
+
+// GET  /api/wholesaler-queue/history — every lens order given to a wholesaler, with supplier and cost
+router.get('/history', getLabHistory);
 
 // GET  /api/wholesaler-queue/summary — daily 7:00-7:30 PM summary
 router.get('/summary', getDailyWholesalerSummary);

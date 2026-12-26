@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
+import { pickLabOrders } from '../services/labHistory';
 import { InvoiceItem } from '../models/InvoiceItem.model';
 import { Invoice } from '../models/Invoice.model';
 import { PurchaseEntry } from '../models/PurchaseEntry.model';
@@ -240,6 +241,98 @@ export const getLabQueueCount = async (req: Request, res: Response, next: NextFu
   }
 };
 
+/** A lens job as the lab screens show it: powers in words, the frame, and whose bill it is on. */
+function describeLabItem(item: any, ctx: { pairedFrameName?: string | null; pairedFrameCode?: string | null; [k: string]: any } | null) {
+  const { right, left } = resolveEyes(item);
+  const { sph: rightSph, cyl: rightCyl, axis: rightAxis, add: rightAdd } = right;
+  const { sph: leftSph, cyl: leftCyl, axis: leftAxis, add: leftAdd } = left;
+
+  const frameData = item.frame || null;
+  const fallbackCtx = {
+    invoiceNumber: 'Direct Order',
+    invoiceId: '',
+    billDate: item.createdAt,
+    customerName: item.userName || 'Direct Client',
+    customerPhone: '',
+    pairedFrameName: item.frameVariantLabel || null,
+    pairedFrameCode: null,
+  };
+
+  const reRx = formatEyePower(rightSph, rightCyl, rightAxis, rightAdd);
+  const leRx = formatEyePower(leftSph, leftCyl, leftAxis, leftAdd);
+  const isSameEye = reRx === leRx;
+  const reSummary = formatEyeSummaryPower(rightSph, rightCyl, rightAxis, rightAdd);
+  const leSummary = formatEyeSummaryPower(leftSph, leftCyl, leftAxis, leftAdd);
+  const compactSpecs = formatCompactLensSpecs(item);
+
+  return {
+    ...item,
+    reSummary,
+    leSummary,
+    compactSpecs,
+    labStatus: item.labStatus || (item.sentToWholesaler ? 'sent' : 'pending'),
+    formattedRx: {
+      re: reRx,
+      le: leRx,
+      reSummary,
+      leSummary,
+      be: isSameEye ? reRx : null,
+      isSameEyePower: isSameEye,
+      raw: {
+        re: { sph: rightSph, cyl: rightCyl, axis: rightAxis, add: rightAdd },
+        le: { sph: leftSph, cyl: leftCyl, axis: leftAxis, add: leftAdd },
+      },
+    },
+    pairedFrame: frameData
+      ? {
+          name: frameData.houseName || frameData.name,
+          companyName: frameData.companyName,
+          frameCode: frameData.frameCode,
+        }
+      : ctx?.pairedFrameName
+      ? {
+          name: ctx.pairedFrameName,
+          companyName: '',
+          frameCode: ctx.pairedFrameCode || '',
+        }
+      : item.frameVariantLabel
+      ? {
+          name: item.frameVariantLabel,
+          companyName: '',
+          frameCode: '',
+        }
+      : null,
+    _ctx: ctx || fallbackCtx,
+  };
+}
+
+// ── GET /api/wholesaler-queue/history ─────────────────────────────────────────
+// Every lens order given to a wholesaler, newest first. Costs only for the owner.
+export const getLabHistory = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const [items, invoices, purchases] = await Promise.all([
+      InvoiceItem.find({ isLabItem: true }).populate('frame', 'name companyName houseName frameCode').populate('opticalLens', 'name brand category coating index').lean(),
+      Invoice.find({}).select('customer invoiceNumber billDate items').populate('customer', 'name mobileNumber').lean(),
+      PurchaseEntry.find({}).lean(),
+    ]);
+    // Older lens lines do not name their bill, but the bill lists them.
+    const billOf = new Map<string, any>();
+    for (const inv of invoices as any[]) for (const it of inv.items ?? []) billOf.set(String(it?._id ?? it), inv);
+    const owner = req.user?.role === 'admin';
+    const rows = pickLabOrders(items as any[], purchases as any[]).map(({ item, facts }) => {
+      const inv = billOf.get(String(item._id));
+      const cust = inv?.customer as { name?: string; mobileNumber?: string } | null;
+      const ctx = inv
+        ? { invoiceId: String(inv._id), invoiceNumber: inv.invoiceNumber ?? null, billDate: inv.billDate, customerName: cust?.name ?? item.userName ?? 'Walk-in Client', customerPhone: cust?.mobileNumber ?? '', pairedFrameName: item.frameVariantLabel || null, pairedFrameCode: null }
+        : null;
+      return { ...describeLabItem(item, ctx), ...facts, ...(owner ? {} : { cost: undefined, costPerPair: undefined }) };
+    });
+    res.json({ count: rows.length, items: rows });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // ── GET /api/wholesaler-queue ─────────────────────────────────────────────────
 export const getPendingOrderItems = async (
   req: Request,
@@ -329,70 +422,7 @@ export const getPendingOrderItems = async (
       }
     }
 
-    const enriched = items.map((item: any) => {
-      const { right, left } = resolveEyes(item);
-      const { sph: rightSph, cyl: rightCyl, axis: rightAxis, add: rightAdd } = right;
-      const { sph: leftSph, cyl: leftCyl, axis: leftAxis, add: leftAdd } = left;
-
-      const ctx = itemCtx.get((item._id as mongoose.Types.ObjectId).toString()) ?? null;
-      const frameData = item.frame || null;
-      const fallbackCtx = {
-        invoiceNumber: 'Direct Order',
-        invoiceId: '',
-        billDate: item.createdAt,
-        customerName: item.userName || 'Direct Client',
-        customerPhone: '',
-        pairedFrameName: item.frameVariantLabel || null,
-        pairedFrameCode: null,
-      };
-
-      const reRx = formatEyePower(rightSph, rightCyl, rightAxis, rightAdd);
-      const leRx = formatEyePower(leftSph, leftCyl, leftAxis, leftAdd);
-      const isSameEye = reRx === leRx;
-      const reSummary = formatEyeSummaryPower(rightSph, rightCyl, rightAxis, rightAdd);
-      const leSummary = formatEyeSummaryPower(leftSph, leftCyl, leftAxis, leftAdd);
-      const compactSpecs = formatCompactLensSpecs(item);
-
-      return {
-        ...item,
-        reSummary,
-        leSummary,
-        compactSpecs,
-        labStatus: item.labStatus || (item.sentToWholesaler ? 'sent' : 'pending'),
-        formattedRx: {
-          re: reRx,
-          le: leRx,
-          reSummary,
-          leSummary,
-          be: isSameEye ? reRx : null,
-          isSameEyePower: isSameEye,
-          raw: {
-            re: { sph: rightSph, cyl: rightCyl, axis: rightAxis, add: rightAdd },
-            le: { sph: leftSph, cyl: leftCyl, axis: leftAxis, add: leftAdd },
-          },
-        },
-        pairedFrame: frameData
-          ? {
-              name: frameData.houseName || frameData.name,
-              companyName: frameData.companyName,
-              frameCode: frameData.frameCode,
-            }
-          : ctx?.pairedFrameName
-          ? {
-              name: ctx.pairedFrameName,
-              companyName: '',
-              frameCode: ctx.pairedFrameCode || '',
-            }
-          : item.frameVariantLabel
-          ? {
-              name: item.frameVariantLabel,
-              companyName: '',
-              frameCode: '',
-            }
-          : null,
-        _ctx: ctx || fallbackCtx,
-      };
-    });
+    const enriched = items.map((item: any) => describeLabItem(item, itemCtx.get(String(item._id)) ?? null));
 
     res.json({ count: enriched.length, items: enriched });
   } catch (error) {
@@ -660,6 +690,74 @@ export const createDirectLabOrder = async (
   }
 };
 
+/** The purchase lines one lens job makes: one per eye when both powers are known. */
+function purchaseLinesFor(item: any, inv: any, now: Date): Record<string, any>[] {
+  const pendingEntries: Record<string, any>[] = [];
+  const eye = item.eye as string | null | undefined;
+  const itemIdStr = String(item._id || item.id);
+  const clientLabel = inv?.customerName || item.userName || item.lensLabel || 'Lens Order';
+  const supplierInvoiceRef = inv?.invoiceNumber || undefined;
+  const purchaseInvoiceId = inv?._id ? String(inv._id) : undefined;
+
+  const unitSellPrice = typeof item.price === 'number' && item.price > 0 ? item.price : undefined;
+
+  const skuBase = {
+    status: 'pending' as const,
+    qty: item.quantity || 1,
+    notes: clientLabel,
+    lensType: item.lensType ?? null,
+    material: item.lensMaterial ?? null,
+    coating: item.lensCoating ?? null,
+    color: item.lensColor || 'White',
+    purchaseDate: now,
+    wholesalerOrderDate: now,
+    supplierInvoiceRef,
+    purchaseInvoiceId,
+    unitSellPrice,
+  };
+
+  const { right, left } = resolveEyes(item);
+  const rightSph = right.sph;
+  const leftSph = left.sph;
+
+  if ((eye === 'both' || !eye) && rightSph !== null && leftSph !== null) {
+    pendingEntries.push({
+      ...skuBase,
+      notes: `${clientLabel} (RE)`,
+      importedFrom: `${itemIdStr}_re`,
+      sph: rightSph,
+      cyl: right.cyl ?? 0,
+      add: right.add,
+      eye: 'right',
+    });
+    pendingEntries.push({
+      ...skuBase,
+      notes: `${clientLabel} (LE)`,
+      importedFrom: `${itemIdStr}_le`,
+      sph: leftSph,
+      cyl: left.cyl ?? 0,
+      add: left.add,
+      eye: 'left',
+    });
+  } else {
+    const sph = rightSph ?? leftSph ?? null;
+    const cyl = item.rightCylinder ?? item.leftCylinder ?? item.cylinder ?? 0;
+    const add = item.rightAddition ?? item.leftAddition ?? item.addition ?? null;
+    const eyeSuffix = eye === 'left' ? 'le' : eye === 'right' ? 're' : 'be';
+
+    pendingEntries.push({
+      ...skuBase,
+      notes: eye ? `${clientLabel} (${eye === 'left' ? 'LE' : 'RE'})` : clientLabel,
+      importedFrom: `${itemIdStr}_${eyeSuffix}`,
+      sph,
+      cyl,
+      add,
+      eye: eye ?? 'both',
+    });
+  }
+  return pendingEntries;
+}
+
 // ── POST /api/wholesaler-queue/send ──────────────────────────────────────────
 export const markSentToWholesaler = async (
   req: Request,
@@ -693,72 +791,8 @@ export const markSentToWholesaler = async (
     }).lean();
 
     for (const item of items) {
-      const eye = item.eye as string | null | undefined;
-      const itemIdStr = String(item._id || item.id);
-      const inv = invoices.find((iv: any) =>
-        Array.isArray(iv.items) && iv.items.some((itId: any) => String(itId) === itemIdStr)
-      );
-
-      const clientLabel = inv?.customerName || item.userName || item.lensLabel || 'Lens Order';
-      const supplierInvoiceRef = inv?.invoiceNumber || undefined;
-      const purchaseInvoiceId = inv?._id ? String(inv._id) : undefined;
-
-      const unitSellPrice = typeof item.price === 'number' && item.price > 0 ? item.price : undefined;
-
-      const skuBase = {
-        status: 'pending' as const,
-        qty: item.quantity || 1,
-        notes: clientLabel,
-        lensType: item.lensType ?? null,
-        material: item.lensMaterial ?? null,
-        coating: item.lensCoating ?? null,
-        color: item.lensColor || 'White',
-        purchaseDate: now,
-        wholesalerOrderDate: now,
-        supplierInvoiceRef,
-        purchaseInvoiceId,
-        unitSellPrice,
-      };
-
-      const { right, left } = resolveEyes(item);
-      const rightSph = right.sph;
-      const leftSph = left.sph;
-
-      if ((eye === 'both' || !eye) && rightSph !== null && leftSph !== null) {
-        pendingEntries.push({
-          ...skuBase,
-          notes: `${clientLabel} (RE)`,
-          importedFrom: `${itemIdStr}_re`,
-          sph: rightSph,
-          cyl: right.cyl ?? 0,
-          add: right.add,
-          eye: 'right',
-        });
-        pendingEntries.push({
-          ...skuBase,
-          notes: `${clientLabel} (LE)`,
-          importedFrom: `${itemIdStr}_le`,
-          sph: leftSph,
-          cyl: left.cyl ?? 0,
-          add: left.add,
-          eye: 'left',
-        });
-      } else {
-        const sph = rightSph ?? leftSph ?? null;
-        const cyl = item.rightCylinder ?? item.leftCylinder ?? item.cylinder ?? 0;
-        const add = item.rightAddition ?? item.leftAddition ?? item.addition ?? null;
-        const eyeSuffix = eye === 'left' ? 'le' : eye === 'right' ? 're' : 'be';
-
-        pendingEntries.push({
-          ...skuBase,
-          notes: eye ? `${clientLabel} (${eye === 'left' ? 'LE' : 'RE'})` : clientLabel,
-          importedFrom: `${itemIdStr}_${eyeSuffix}`,
-          sph,
-          cyl,
-          add,
-          eye: eye ?? 'both',
-        });
-      }
+      const inv = invoices.find((iv: any) => Array.isArray(iv.items) && iv.items.some((itId: any) => String(itId) === String(item._id || item.id)));
+      pendingEntries.push(...purchaseLinesFor(item, inv, now));
     }
 
     await InvoiceItem.updateMany(
@@ -914,15 +948,27 @@ export const deleteLabOrder = async (
 };
 
 // ── PATCH /api/wholesaler-queue/item/:id ──────────────────────────────────────
-// Updates item details like lensType, lensMaterial, lensCoating, lensColor, lensCompany, or quantity
+// Corrects a lens job: the lens, its powers, quantity, order day, supplier and cost. Its purchase lines follow,
+// so what the shop bought says the same as what was ordered.
+const LENS_TEXT = ['lensType', 'lensMaterial', 'lensCoating', 'lensColor', 'lensCompany'] as const;
+const POWERS = ['rightSpherical', 'rightCylinder', 'rightAxis', 'rightAddition', 'leftSpherical', 'leftCylinder', 'leftAxis', 'leftAddition'] as const;
+
 export const updateLabOrderItem = async (
   req: Request,
   res: Response,
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const { id } = req.params;
-    const { lensType, lensMaterial, lensCoating, lensColor, lensCompany, quantity } = req.body;
+    const id = String(req.params.id);
+    const body = req.body ?? {};
+    const bad = (message: string) => void res.status(400).json({ message });
+
+    for (const k of POWERS) if (k in body && body[k] !== null && !Number.isFinite(body[k])) return bad('Powers must be numbers.');
+    if (body.quantity !== undefined && !(typeof body.quantity === 'number' && body.quantity > 0)) return bad('Quantity must be more than 0.');
+    if (body.costPerPair != null && !(typeof body.costPerPair === 'number' && body.costPerPair >= 0)) return bad('Cost must be a number.');
+    const orderedAt = body.wholesalerOrderDate ? new Date(body.wholesalerOrderDate) : undefined;
+    if (orderedAt && Number.isNaN(orderedAt.getTime())) return bad('The order date is not a date.');
+    if (body.costPerPair !== undefined && req.user?.role !== 'admin') return void res.status(403).json({ message: 'Only the owner can change a cost.' });
 
     const item = await InvoiceItem.findById(id);
     if (!item) {
@@ -930,16 +976,51 @@ export const updateLabOrderItem = async (
       return;
     }
 
-    if (lensType !== undefined) item.lensType = lensType;
-    if (lensMaterial !== undefined) item.lensMaterial = lensMaterial;
-    if (lensCoating !== undefined) item.lensCoating = lensCoating;
-    if (lensColor !== undefined) item.lensColor = lensColor;
-    if (lensCompany !== undefined) item.lensCompany = lensCompany;
-    if (quantity !== undefined && typeof quantity === 'number' && quantity > 0) {
-      item.quantity = quantity;
+    for (const k of LENS_TEXT) if (body[k] !== undefined) item[k] = body[k];
+    if (POWERS.some((k) => k in body)) {
+      // What each eye had, typed out, so changing one eye never copies it to the other.
+      const { right, left } = resolveEyes(item);
+      Object.assign(item, {
+        rightSpherical: right.sph, rightCylinder: right.cyl, rightAxis: right.axis, rightAddition: right.add,
+        leftSpherical: left.sph, leftCylinder: left.cyl, leftAxis: left.axis, leftAddition: left.add,
+        isSameNumber: false,
+      });
+      for (const k of POWERS) if (k in body) item[k] = body[k];
     }
-
+    if (body.quantity !== undefined) item.quantity = body.quantity;
+    if (orderedAt) item.wholesalerOrderDate = orderedAt;
     await item.save();
+
+    const lines = await PurchaseEntry.find({ importedFrom: { $in: purchaseKeys([id]) } }).lean();
+    const pair = body.costPerPair as number | null | undefined;
+    const money = {
+      ...(body.supplier !== undefined ? { supplier: String(body.supplier ?? '').trim() || null } : {}),
+      ...(pair !== undefined ? { costPerPair: pair, unitCost: pair === null ? null : Math.round(pair * 50) / 100 } : {}),
+    };
+    const came = ['received', 'fitted', 'completed'].includes(String(item.labStatus));
+    // An order not sent yet gets its purchase lines when it is sent.
+    if (lines.length === 0 && (came || item.sentToWholesaler) && Object.values(money).some((v) => v !== null)) {
+      const [stored, invoice] = await Promise.all([InvoiceItem.findById(id).lean(), Invoice.findOne({ items: id }).lean()]);
+      const when = item.wholesalerOrderDate ?? item.createdAt ?? new Date();
+      await PurchaseEntry.insertMany(purchaseLinesFor({ ...(stored as any), _id: id }, invoice, new Date(when)).map((l) => ({ ...l, ...money, status: came ? 'received' : 'pending' })));
+    }
+    for (const line of lines as any[]) {
+      const { right, left } = resolveEyes(item);
+      const eye = line.eye === 'left' ? left : line.eye === 'right' ? right : right.sph !== null ? right : left;
+      await PurchaseEntry.updateMany(
+        { _id: { $in: [String(line._id)] } },
+        {
+          $set: {
+            ...money,
+            lensType: item.lensType ?? null, material: item.lensMaterial ?? null, coating: item.lensCoating ?? null, color: item.lensColor || 'White',
+            ...(POWERS.some((k) => k in body) ? { sph: eye.sph, cyl: eye.cyl ?? 0, add: eye.add } : {}),
+            ...(body.quantity !== undefined ? { qty: body.quantity } : {}),
+            ...(orderedAt ? { wholesalerOrderDate: orderedAt, purchaseDate: orderedAt } : {}),
+          },
+        },
+      );
+    }
+    invalidateInvoiceLookupCache();
 
     res.json({ success: true, item });
   } catch (error) {
