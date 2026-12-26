@@ -422,7 +422,7 @@ const MESSAGES: Record<RecallType, (c: MessageContext) => { script: string; scri
 Naak ya kaan par dabav ho to aaiye — free adjustment, 5 minute. ${SIGN_OFF}`,
   }),
   frame_maintenance: (c) => ({
-    script: `Namaste ${c.name}ji, Attarwala Optical se. Aapke chashme ko 6 mahine ho gaye — screw tight, nose-pad aur ultrasonic cleaning free mein kar dete hain. Is hafte kab aa sakte hain?`,
+    script: `Namaste ${c.name}ji, Attarwala Optical se. Aapke chashme ko 6 mahine ho gaye — screw tight, nose-pad aur safai free mein kar dete hain. Is hafte kab aa sakte hain?`,
     scriptEn: `Hello ${c.name}ji, this is Attarwala Optical. Your glasses are 6 months old. We tighten the screws, change the nose pads and clean them for free. When can you come this week?`,
     message: `${first(c.name)} ji, aapke chashme ka free service due hai 👓
 Screw tight + nose-pad + cleaning, 5 minute, koi charge nahi. Kab aa sakte ho? ${SIGN_OFF}`,
@@ -465,7 +465,7 @@ const SNAPSHOT_DOC = 'recalls';
 const SNAPSHOT_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 const SNAPSHOT_MAX_BYTES = 900_000;
 /** Bump when the response shape changes, so an older stored snapshot is recomputed. */
-const SNAPSHOT_VERSION = 5;
+const SNAPSHOT_VERSION = 6;
 // Stored gzipped (base64): the plain JSON is several hundred KB, close to the document size limit.
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
