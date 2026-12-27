@@ -6,7 +6,7 @@ import { invalidateRecallCache } from '../services/recallEngine';
 const waLink = (phone: string | undefined, text: string) => {
   const digits = String(phone ?? '').replace(/\D/g, '');
   const to = digits.length === 10 ? `91${digits}` : digits;
-  return `https://wa.me/${to}?text=${encodeURIComponent(text)}`;
+  return `https://api.whatsapp.com/send?phone=${to}&text=${encodeURIComponent(text)}`;
 };
 
 const view = (c: ICoupon) => ({ ...c, active: isActive(c), waLink: waLink(c.phone, c.message) });

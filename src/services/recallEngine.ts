@@ -225,7 +225,7 @@ const prependCountryCode = (phone: string): string => {
 
 const buildWaLink = (phone: string, message: string): string => {
   const intlPhone = prependCountryCode(phone);
-  return `https://wa.me/${intlPhone}?text=${encodeURIComponent(message)}`;
+  return `https://api.whatsapp.com/send?phone=${intlPhone}&text=${encodeURIComponent(message)}`;
 };
 
 const DAY_MS = 86_400_000;
@@ -382,26 +382,29 @@ const pitchLabel = (p: RecallPitchProduct) => (p.detail && p.timesBought ? `${p.
 
 // ── Messages ────────────────────────────────────────────────────────────────
 //
-// Short Hindi + English: the name and the point in the first line (that is all a WhatsApp
-// notification shows), one easy reply, no long links. Fragrance offers with a coupon code are
-// written by services/coupons.ts when staff send them; these are the plain follow-ups.
+// Spoken Hindi in English letters, the way the shop talks: a greeting, one point, one easy
+// step. Only what the shop really does, and never that something was already sent. Fragrance
+// offers with a coupon code are written by services/coupons.ts.
 
-const SIGN_OFF = `– Attarwala, Dahod`;
-const first = (name: string) => (String(name || '').trim().split(/\s+/)[0] || 'Ji').replace(/^./, (c) => c.toUpperCase());
+const SIGN_OFF = `Attarwala Optical House, Dahod`;
+const first = (name: string) => (String(name || '').trim().split(/\s+/)[0] || '').replace(/^./, (c) => c.toUpperCase());
+const jiName = (name: string) => (first(name) ? `${first(name)} ji` : 'ji');
 /** "attar" / "perfume"…: what the customer actually buys, never a guess. */
 const kindWord = (t?: string) => (t ? t : 'fragrance');
+/** "Majmua attar", without saying attar twice. */
+const named = (item: string | undefined, kind: string) => (!item ? kind : item.toLowerCase().includes(kind.toLowerCase()) ? item : `${item} ${kind}`);
+
+const note = (name: string, ...lines: string[]) => [`Namaste ${jiName(name)} 🙏`, ...lines, SIGN_OFF].join('\n');
+const say = (name: string, text: string) => `Namaste ${jiName(name)}, Attarwala Optical se bol raha hoon. ${text}`;
+const sayEn = (name: string, text: string) => `Hello ${jiName(name)}, this is Attarwala Optical. ${text}`;
 
 const refillMessage = (name: string, picks: RecallPitchProduct[], kind = 'fragrance') =>
-  `${first(name)} ji, aapka *${picks[0]?.name ?? kind}* ${kind} khatam hone wala hoga? 🙂
-Reply YES, hum pack karke ready rakh denge. ${SIGN_OFF}`;
+  note(name, `Aapka *${named(picks[0]?.name, kind)}* khatam hone aaya ho to bata dijiye. Hum pack karke rakh denge.`, `Bas "haan" likh dijiye.`);
 
 const newArrivalMessage = (name: string, _last: RecallPitchProduct | undefined, picks: RecallPitchProduct[], kind = 'fragrance') =>
-  `${first(name)} ji, naya ${kind} aaya hai — *${picks[0]?.name ?? ''}*${picks[0]?.price ? ` (₹${picks[0].price} se)` : ''} 🌸
-Aakar try kijiye, ya reply kijiye. ${SIGN_OFF}`;
+  note(name, `Dukaan par naya ${kind} aaya hai: *${picks[0]?.name ?? ''}*${picks[0]?.price ? `, ₹${picks[0].price} se shuru` : ''} 🌸`, `Jab bhi is taraf aana ho, laga kar dekhiye.`);
 
-const followUpMessage = (name: string) => `${first(name)} ji, call par baat hui thi — yeh rahi hamari location. Milte hain! 🙂
-
-📍 ${STORE_MAPS_LINK}`;
+const followUpMessage = (name: string) => note(name, `Abhi phone par baat hui thi. Dukaan ka location yeh raha:`, STORE_MAPS_LINK);
 
 interface MessageContext {
   name: string;
@@ -416,40 +419,36 @@ interface MessageContext {
 /** Call script (what staff say) and WhatsApp message for each recall type. */
 const MESSAGES: Record<RecallType, (c: MessageContext) => { script: string; scriptEn: string; message: string }> = {
   frame_fit_check: (c) => ({
-    script: `Namaste ${c.name}ji, Attarwala Optical se bol rahe hain. ${c.days} din pehle aapne ${c.item} liya tha — chashma theek fit ho raha hai? Naak ya kaan par dabav to nahi? Kabhi bhi aa jaiye, free adjustment kar denge.`,
-    scriptEn: `Hello ${c.name}ji, this is Attarwala Optical. You bought ${c.item} ${c.days} days ago. Do the glasses fit well? Any pressure on the nose or ears? Come any time, we will adjust them for free.`,
-    message: `${first(c.name)} ji, naya chashma theek fit ho raha hai? 👓
-Naak ya kaan par dabav ho to aaiye — free adjustment, 5 minute. ${SIGN_OFF}`,
+    script: say(c.name, `Aapne ${c.days} din pehle hamare yahan se chashma banwaya tha. Kaisa lag raha hai? Naak ya kaan par dabta to nahi? Kuch bhi dikkat ho to dukaan par aa jaiye, 5 minute mein theek kar denge. Koi charge nahi.`),
+    scriptEn: sayEn(c.name, `You got your glasses from us ${c.days} days ago. How do they feel? Any pressure on the nose or ears? If anything is wrong, please come to the shop. We will set it right in 5 minutes, at no charge.`),
+    message: note(c.name, `Naya chashma kaisa lag raha hai? 👓`, `Naak ya kaan par dabta ho, ya neeche khisakta ho, to dukaan par aa jaiye. 5 minute mein theek kar denge, koi charge nahi.`),
   }),
   frame_maintenance: (c) => ({
-    script: `Namaste ${c.name}ji, Attarwala Optical se. Aapke chashme ko 6 mahine ho gaye — screw tight, nose-pad aur safai free mein kar dete hain. Is hafte kab aa sakte hain?`,
-    scriptEn: `Hello ${c.name}ji, this is Attarwala Optical. Your glasses are 6 months old. We tighten the screws, change the nose pads and clean them for free. When can you come this week?`,
-    message: `${first(c.name)} ji, aapke chashme ka free service due hai 👓
-Screw tight + nose-pad + cleaning, 5 minute, koi charge nahi. Kab aa sakte ho? ${SIGN_OFF}`,
+    script: say(c.name, `Aapke chashme ko 6 mahine ho gaye hain. Ek baar dukaan par le aaiye. Screw kas denge, nose pad dekh lenge aur chashma saaf kar denge. Koi charge nahi. Is hafte kis din aa sakte hain?`),
+    scriptEn: sayEn(c.name, `Your glasses are 6 months old now. Please bring them to the shop once. We will tighten the screws, check the nose pads and clean them, at no charge. Which day can you come this week?`),
+    message: note(c.name, `Aapke chashme ko 6 mahine ho gaye hain 👓 Ek baar dukaan par le aaiye.`, `Screw kas denge, nose pad dekh lenge aur chashma saaf kar denge. 5 minute lagte hain, koi charge nahi.`),
   }),
   eye_test: (c) => ({
-    script: `Namaste ${c.name}ji, Attarwala Optical se. Aapka last eye checkup lagbhag ek saal pehle hua tha — number badal sakta hai. Free eye test ke liye is hafte aa jaiye, aapka purana record hamare paas hai.`,
-    scriptEn: `Hello ${c.name}ji, this is Attarwala Optical. Your last eye test was about a year ago, and the number can change. Please come this week for a free eye test. We have your old record.`,
-    message: `${first(c.name)} ji, aapke number ko 1 saal ho gaya 👁️
-Is hafte free eye test karwa lijiye — 10 minute. ${SIGN_OFF}`,
+    script: say(c.name, `Aapki aankhon ki jaanch ko lagbhag ek saal ho gaya hai. Itne samay mein number badal sakta hai. Is hafte aa jaiye, jaanch free hai. Aapka purana number hamare paas likha hua hai.`),
+    scriptEn: sayEn(c.name, `It is about a year since your eye test, and the number can change in that time. Please come this week, the test is free. We have your old number with us.`),
+    message: note(c.name, `Aapki aankhon ki jaanch ko ek saal ho gaya hai 👓 Itne samay mein number badal sakta hai.`, `Is hafte aa jaiye. Jaanch free hai, 10 minute lagte hain.`),
   }),
   frame_upgrade: (c) => ({
-    script: `Namaste ${c.name}ji, Attarwala Optical se. Aapka chashma ab lagbhag ${Math.round(c.days / 30)} mahine purana hai — frame theek hai? Naye designs aaye hain, WhatsApp par photos bheje hain.`,
-    scriptEn: `Hello ${c.name}ji, this is Attarwala Optical. Your glasses are now about ${Math.round(c.days / 30)} months old. Is the frame fine? New designs have come, and we have sent photos on WhatsApp.`,
-    message: `${first(c.name)} ji, naye frame designs aaye hain 👓
-Reply kijiye, photos bhej denge — ya aakar try kijiye. ${SIGN_OFF}`,
+    script: say(c.name, `Aapka chashma ab lagbhag ${Math.round(c.days / 30)} mahine purana ho gaya hai. Theek chal raha hai? Dukaan par naye frame aaye hain. Aap kahen to WhatsApp par photo bhej doon?`),
+    scriptEn: sayEn(c.name, `Your glasses are now about ${Math.round(c.days / 30)} months old. Are they still fine? New frames have come to the shop. Shall I send you photos on WhatsApp?`),
+    message: note(c.name, `Dukaan par naye frame aaye hain 👓`, `Photo dekhne ho to "photo" likh dijiye, hum bhej denge. Ya aakar pehen kar dekhiye.`),
   }),
   fragrance_refill: (c) => ({
-    script: `Assalamu Alaikum / Namaste ${c.name}ji, Attarwala se. Aapne ${c.refillPicks[0]?.name ?? c.item} ${c.kind} liya tha — khatam hone wala hoga? Pack karke ready rakh dein? Naye ${c.kind} bhi aaye hain, aakar try kar lijiye.`,
-    scriptEn: `Hello ${c.name}ji, this is Attarwala. You bought ${c.refillPicks[0]?.name ?? c.item} ${c.kind}. Is it running out? Shall we pack one and keep it ready? New ${c.kind} have also come, please come and try them.`,
+    script: say(c.name, `Aap ${named(c.refillPicks[0]?.name ?? c.item, c.kind)} le gaye the. Khatam hone aaya ho to pack karke rakh doon?`),
+    scriptEn: sayEn(c.name, `You bought ${named(c.refillPicks[0]?.name ?? c.item, c.kind)} from us. If it is about to finish, shall I pack one and keep it for you?`),
     message: refillMessage(c.name, c.refillPicks.length ? c.refillPicks : [{ fragranceId: '', name: c.item }], c.kind),
   }),
   fragrance_new: (c) => ({
-    script: `Assalamu Alaikum / Namaste ${c.name}ji, Attarwala se. Naye ${c.kind} aaye hain${c.newPicks[0] ? ` — jaise ${c.newPicks[0].name}` : ''}. WhatsApp par details bheji hain, kabhi aakar try kar lijiye.`,
-    scriptEn: `Hello ${c.name}ji, this is Attarwala. New ${c.kind} have come${c.newPicks[0] ? `, like ${c.newPicks[0].name}` : ''}. We have sent details on WhatsApp. Please come and try them some time.`,
+    script: say(c.name, `Dukaan par naya ${c.kind} aaya hai${c.newPicks[0] ? `, ${c.newPicks[0].name}` : ''}. Jab bhi is taraf aana ho, ek baar laga kar dekhiye.`),
+    scriptEn: sayEn(c.name, `New ${c.kind} has come to the shop${c.newPicks[0] ? `, ${c.newPicks[0].name}` : ''}. Please try it once when you come this way.`),
     message: c.newPicks.length
       ? newArrivalMessage(c.name, c.refillPicks[0], c.newPicks, c.kind)
-      : `${first(c.name)} ji, naye ${c.kind} aaye hain 🌸 Aakar try kijiye. ${SIGN_OFF}`,
+      : note(c.name, `Dukaan par naya ${c.kind} aaya hai 🌸`, `Jab bhi is taraf aana ho, laga kar dekhiye.`),
   }),
 };
 
@@ -465,7 +464,7 @@ const SNAPSHOT_DOC = 'recalls';
 const SNAPSHOT_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 const SNAPSHOT_MAX_BYTES = 900_000;
 /** Bump when the response shape changes, so an older stored snapshot is recomputed. */
-const SNAPSHOT_VERSION = 6;
+const SNAPSHOT_VERSION = 7;
 // Stored gzipped (base64): the plain JSON is several hundred KB, close to the document size limit.
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 

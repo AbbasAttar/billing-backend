@@ -24,7 +24,7 @@ const prependCountryCode = (phone: string): string => {
 
 export const buildWaLink = (phone: string, message: string): string => {
   const intlPhone = prependCountryCode(phone);
-  return `https://wa.me/${intlPhone}?text=${encodeURIComponent(message)}`;
+  return `https://api.whatsapp.com/send?phone=${intlPhone}&text=${encodeURIComponent(message)}`;
 };
 
 export const sendWhatsAppTemplate = async (

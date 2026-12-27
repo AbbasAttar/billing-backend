@@ -92,26 +92,28 @@ export function refillOffer(f: any, grade?: string | null): RefillOffer {
   };
 }
 
-const firstName = (name: string) => (String(name || '').trim().split(/\s+/)[0] || 'Ji').replace(/^./, (c) => c.toUpperCase());
+const firstName = (name: string) => (String(name || '').trim().split(/\s+/)[0] || '').replace(/^./, (c) => c.toUpperCase());
 const day = (d: Date) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
 const rs = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
-const SIGN = '– Attarwala, Dahod';
+const hello = (name: string) => `Namaste ${firstName(name) ? `${firstName(name)} ji` : 'ji'} 🙏`;
+const SIGN = 'Attarwala Optical House, Dahod';
 
 /** Short Hindi + English WhatsApp text: name and offer first, a date, one easy reply. */
 export function refillMessage(name: string, o: RefillOffer, code: string, until: Date): string {
   const what = `${o.productName}${o.sizeLabel ? ` ${o.sizeLabel}` : ''} ${typeWord(o.productType)}`.replace(/\s+/g, ' ');
-  const lines = [`${firstName(name)} ji, aapka *${what}* khatam hone wala hoga? 🙂`];
-  if (o.kind === 'amount') lines.push(`Code *${code}* par ${rs(o.amount)} off — ${rs(o.basePrice)} ki jagah ${rs(o.basePrice - o.amount)}.`);
-  else lines.push(`Code *${code}* dikhaiye — ${what} ke saath ek 3 ml tester free.`);
-  lines.push(`Sirf ${day(until)} tak. Reply YES, hum ready rakh denge.`, SIGN);
+  const lines = [`${hello(name)} Aapka *${what}* khatam hone aaya ho to yeh offer aapke liye hai.`];
+  if (o.kind === 'amount') lines.push(`Code *${code}* dikhaiye: ${rs(o.basePrice)} ki jagah ${rs(o.basePrice - o.amount)} lagenge.`);
+  else lines.push(`Code *${code}* dikhaiye: ${what} ke saath 3 ml ka ek tester free.`);
+  lines.push(`Offer ${day(until)} tak hai. "Haan" likh dijiye, hum pack karke rakh denge.`, SIGN);
   return lines.join('\n');
 }
 
 export function newArrivalMessage(name: string, tester: { name: string; type?: string }, code: string, until: Date): string {
   return [
-    `${firstName(name)} ji, naya ${typeWord(tester.type)} aaya hai — *${tester.name}* 🌸`,
-    `Code *${code}*: koi bhi 12 ml attar ya perfume lene par iska 3 ml tester free.`,
-    `Sirf ${day(until)} tak. Aakar try kijiye! ${SIGN}`,
+    `${hello(name)} Dukaan par naya ${typeWord(tester.type)} aaya hai: *${tester.name}* 🌸`,
+    `Code *${code}* dikhaiye: koi bhi 12 ml attar ya perfume lene par iska 3 ml tester free.`,
+    `Offer ${day(until)} tak hai.`,
+    SIGN,
   ].join('\n');
 }
 
@@ -152,9 +154,10 @@ export function fitProblem(c: Pick<ICoupon, 'target' | 'kind' | 'amount'>, lines
 
 export function callOfferMessage(name: string, o: { amount: number; minBill?: number | null }, code: string, until: Date): string {
   return [
-    `${firstName(name)} ji, aapke liye khaas offer: *${rs(o.amount)} off* 🙂`,
-    `Code *${code}* dikhaiye${o.minBill ? `, ${rs(o.minBill)} ya zyada ke bill par` : ' — chashma, sunglass, attar ya perfume, kisi par bhi'}.`,
-    `Sirf ${day(until)} tak. ${SIGN}`,
+    `${hello(name)} Aapke liye *${rs(o.amount)} off* rakha hai.`,
+    `Dukaan par code *${code}* dikhaiye. ${o.minBill ? `${rs(o.minBill)} ya usse zyada ke bill par milega` : 'Chashma, sunglass, attar ya perfume, kisi par bhi chalega'}.`,
+    `Offer ${day(until)} tak hai.`,
+    SIGN,
   ].join('\n');
 }
 

@@ -29,7 +29,7 @@ describe('offer from the last bill', () => {
     const o = refillOffer(perfume, '80ml');
     expect(o).toMatchObject({ kind: 'amount', amount: 120, productName: 'Aura 80ml', productType: 'perfume', target: { minTola: null } });
     const msg = refillMessage('santosh pasaya', o, 'AOH-K7M2', new Date('2026-12-22T12:00:00Z'));
-    expect(msg).toContain('Santosh ji, aapka *Aura 80ml perfume*');
+    expect(msg).toContain('Namaste Santosh ji 🙏 Aapka *Aura 80ml perfume*');
     expect(msg).toContain('₹1,200 ki jagah ₹1,080');
     expect(msg).toContain('22 Dec');
     expect(msg).not.toContain('attar');
