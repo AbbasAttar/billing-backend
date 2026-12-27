@@ -199,6 +199,68 @@ export const updateExpenseLog = async (req: Request, res: Response, next: NextFu
   }
 };
 
+/** Takes a payment (and the bill linked with it) out of the vendor's account; what is owed follows. */
+const removeVendorSide = async (log: IExpenseLog) => {
+  if (log.source?.kind !== 'vendor') return;
+  let owedBack = log.amount;
+  if (log.source.billTxnId) {
+    // The bill may have been changed or deleted by hand since.
+    const bill = await VendorTxn.findById(log.source.billTxnId);
+    if (bill) {
+      owedBack = money(owedBack - vendorBalanceDelta(bill.type, bill.amount));
+      await VendorTxn.findByIdAndDelete(bill._id);
+    }
+  }
+  if (log.source.txnId) await VendorTxn.findByIdAndDelete(log.source.txnId);
+  if (owedBack) await VendorAccount.findByIdAndUpdate(log.source.id, { $inc: { balance: owedBack } });
+};
+
+/**
+ * Links an expense typed by hand to a vendor: { vendorId, bought? }. The payment then shows in that
+ * vendor's account and comes off what is owed. With `bought` a bill of the same amount is written
+ * too, so what is owed stays the same.
+ */
+export const linkExpenseVendor = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { vendorId, bought } = req.body ?? {};
+    if (typeof vendorId !== 'string' || !vendorId) return fail(res, 'vendorId is required', 400);
+    const log = await ExpenseLog.findById(req.params.id);
+    if (!log) return fail(res, 'Expense not found', 404);
+    if (log.source) return fail(res, `This payment is already linked to ${log.source.name}.`, 409);
+    const vendor = await VendorAccount.findById(vendorId);
+    if (!vendor) return fail(res, 'Vendor not found', 404);
+
+    const entry = { vendorId: vendor._id, vendorName: vendor.name, date: new Date(log.date), amount: log.amount, note: log.note, paymentMethod: log.paymentMethod };
+    const bill = bought === true ? await VendorTxn.create({ ...entry, type: 'add' }) : null;
+    const txn = await VendorTxn.create({ ...entry, type: 'pay', expenseLogId: log._id });
+    const saved = await ExpenseLog.findByIdAndUpdate(
+      log._id,
+      { $set: { category: 'vendor', source: { kind: 'vendor', id: vendor._id, name: vendor.name, txnId: txn._id, linkedFrom: log.category, ...(bill ? { billTxnId: bill._id } : {}) } } },
+      { new: true },
+    );
+    const account = bill ? vendor : await VendorAccount.findByIdAndUpdate(vendor._id, { $inc: { balance: vendorBalanceDelta('pay', log.amount) } }, { new: true });
+    return ok(res, { log: saved, vendor: account }, 'Payment linked');
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** Takes the link off again. The expense stays; what is owed to the vendor goes back. */
+export const unlinkExpenseVendor = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const log = await ExpenseLog.findById(req.params.id);
+    if (!log) return fail(res, 'Expense not found', 404);
+    if (log.source?.kind !== 'vendor') return fail(res, 'This payment is not linked to a vendor.', 400);
+    // A planned payment to a vendor belongs to them; undoing the plan is the way back.
+    if (log.chequeId && !log.source.linkedFrom) return fail(res, 'This is a planned payment to the vendor. Undo it in Payment dates.', 400);
+    await removeVendorSide(log);
+    const saved = await ExpenseLog.findByIdAndUpdate(log._id, { $set: { category: log.source.linkedFrom ?? 'vendor' }, $unset: { source: '' } }, { new: true });
+    return ok(res, saved, 'Link removed');
+  } catch (error) {
+    next(error);
+  }
+};
+
 /** Removes an entry and undoes it on the bill or vendor it was paid from; an error message if it cannot. */
 const undoExpenseLog = async (log: IExpenseLog): Promise<string | null> => {
   if (log.source?.kind === 'recurring') {
@@ -214,8 +276,7 @@ const undoExpenseLog = async (log: IExpenseLog): Promise<string | null> => {
       await RecurringBill.findByIdAndUpdate(bill._id, { $set: r.state });
     }
   } else if (log.source?.kind === 'vendor') {
-    if (log.source.txnId) await VendorTxn.findByIdAndDelete(log.source.txnId);
-    await VendorAccount.findByIdAndUpdate(log.source.id, { $inc: { balance: log.amount } });
+    await removeVendorSide(log);
   }
   await ExpenseLog.findByIdAndDelete(log._id);
   return null;

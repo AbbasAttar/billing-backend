@@ -4,6 +4,8 @@ import {
   createExpenseLog,
   updateExpenseLog,
   deleteExpenseLog,
+  linkExpenseVendor,
+  unlinkExpenseVendor,
   listRecurringBills,
   createRecurringBill,
   updateRecurringBill,
@@ -42,6 +44,8 @@ router.get('/logs', listExpenseLogs);
 router.post('/logs', createExpenseLog);
 router.put('/logs/:id', updateExpenseLog);
 router.delete('/logs/:id', deleteExpenseLog);
+router.post('/logs/:id/vendor', linkExpenseVendor);
+router.delete('/logs/:id/vendor', unlinkExpenseVendor);
 
 router.get('/recurring', listRecurringBills);
 router.post('/recurring', createRecurringBill);

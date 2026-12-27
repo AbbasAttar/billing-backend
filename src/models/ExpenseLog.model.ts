@@ -22,6 +22,10 @@ export interface ExpenseLogSource {
   part?: number;
   /** vendor only: the matching VendorTxn */
   txnId?: string;
+  /** vendor only: the bill written with it, when linked as bought and paid */
+  billTxnId?: string;
+  /** vendor only: the type it had before it was linked by hand, put back when unlinked */
+  linkedFrom?: ExpenseLogCategory;
 }
 
 export interface IExpenseLog extends BaseDoc {

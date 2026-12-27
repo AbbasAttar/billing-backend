@@ -49,6 +49,7 @@ const fake = vi.hoisted(() => {
         if (!doc) return null;
         Object.assign(doc, u.$set ?? {});
         for (const [k, v] of Object.entries(u.$inc ?? {})) doc[k] = (doc[k] ?? 0) + (v as number);
+        for (const k of Object.keys(u.$unset ?? {})) delete doc[k];
         return { ...doc };
       },
       findByIdAndDelete: async (id: string) => {
@@ -224,6 +225,36 @@ describe('ledger API', () => {
     expect((await api.get('/vendors')).body.data[0].balance).toBe(12333);
 
     expect((await api.del(`/vendors/${v._id}`)).status).toBe(400); // still owes
+  });
+
+  it('links an expense typed by hand to a vendor, and takes the link off again', async () => {
+    const v = (await api.post('/vendors', { name: 'Tulsi', openingBalance: 10000 })).body.data;
+    const owed = async () => (await api.get('/vendors')).body.data[0].balance;
+    const entries = async () => (await api.get(`/vendors/${v._id}/txns`)).body.data.map((t: any) => t.type).sort();
+    const log = (await api.post('/logs', { category: 'running', amount: 4000, paymentMethod: 'upi', note: 'Tulsi bill 22' })).body.data;
+
+    expect((await api.post(`/logs/${log._id}/vendor`, { vendorId: 'nobody' })).status).toBe(404);
+    expect((await api.del(`/logs/${log._id}/vendor`)).status).toBe(400);
+    const linked = await api.post(`/logs/${log._id}/vendor`, { vendorId: v._id });
+    expect(linked.body.data.log).toMatchObject({ category: 'vendor', amount: 4000, source: { kind: 'vendor', name: 'Tulsi' } });
+    expect(await owed()).toBe(6000);
+    // A second press can't take it off twice.
+    expect((await api.post(`/logs/${log._id}/vendor`, { vendorId: v._id })).status).toBe(409);
+    expect(await owed()).toBe(6000);
+
+    const off = await api.del(`/logs/${log._id}/vendor`);
+    expect(off.body.data).toMatchObject({ category: 'running', amount: 4000 });
+    expect(off.body.data.source).toBeUndefined();
+    expect(await owed()).toBe(10000);
+    expect(await entries()).toEqual(['add']);
+
+    // Bought and paid: a bill goes in with it, so the dues stay.
+    await api.post(`/logs/${log._id}/vendor`, { vendorId: v._id, bought: true });
+    expect(await owed()).toBe(10000);
+    expect(await entries()).toEqual(['add', 'add', 'pay']);
+    await api.del(`/logs/${log._id}`);
+    expect(await owed()).toBe(10000);
+    expect(await entries()).toEqual(['add']);
   });
 
   it('editing a vendor entry type fixes the balance and the expense log', async () => {
