@@ -10,6 +10,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { getDb } from '../lib/firestoreDb';
 import { recordReads } from '../lib/readMeter';
 import { isCatchAllFragrance, isWholesaleMixFragrance } from './catchAllProducts';
+import { kindGu, SIGN_GU, type Texts } from './texts';
 
 // Ensure models are registered
 const _m = [Invoice, Customer, InvoiceItem, Frame, OpticalLens, Fragrance, Prescription, MarketingEvent];
@@ -172,8 +173,12 @@ export interface RecallTask {
   callScript: string;
   /** The same call in English. */
   callScriptEn: string;
-  /** Full WhatsApp message for this recall. */
+  /** The same call in Gujarati. */
+  callScriptGu: string;
+  /** Full WhatsApp message for this recall (Hindi). */
   messageText: string;
+  /** The same message in each language. */
+  texts: Texts;
   waLink: string;
   /** Short WhatsApp after a call ("as discussed" + store location). */
   followUp: RecallPitchMessage;
@@ -396,6 +401,10 @@ const named = (item: string | undefined, kind: string) => (!item ? kind : item.t
 
 const note = (name: string, ...lines: string[]) => [`Namaste ${jiName(name)} 🙏`, ...lines, SIGN_OFF].join('\n');
 const say = (name: string, text: string) => `Namaste ${jiName(name)}, Attarwala Optical se bol raha hoon. ${text}`;
+const noteEn = (name: string, ...lines: string[]) => [`Hello ${jiName(name)} 🙏`, ...lines, SIGN_OFF].join('\n');
+const jiGu = (name: string) => (first(name) ? `${first(name)} જી` : 'જી');
+const noteGu = (name: string, ...lines: string[]) => [`નમસ્તે ${jiGu(name)} 🙏`, ...lines, SIGN_GU].join('\n');
+const sayGu = (name: string, text: string) => `નમસ્તે ${jiGu(name)}, અત્તરવાલા ઓપ્ટિકલમાંથી બોલું છું. ${text}`;
 const sayEn = (name: string, text: string) => `Hello ${jiName(name)}, this is Attarwala Optical. ${text}`;
 
 const refillMessage = (name: string, picks: RecallPitchProduct[], kind = 'fragrance') =>
@@ -417,31 +426,46 @@ interface MessageContext {
 }
 
 /** Call script (what staff say) and WhatsApp message for each recall type. */
-const MESSAGES: Record<RecallType, (c: MessageContext) => { script: string; scriptEn: string; message: string }> = {
+const MESSAGES: Record<RecallType, (c: MessageContext) => { script: string; scriptEn: string; scriptGu: string; message: string; messageEn: string; messageGu: string }> = {
   frame_fit_check: (c) => ({
     script: say(c.name, `Aapne ${c.days} din pehle hamare yahan se chashma banwaya tha. Kaisa lag raha hai? Naak ya kaan par dabta to nahi? Kuch bhi dikkat ho to dukaan par aa jaiye, 5 minute mein theek kar denge. Koi charge nahi.`),
     scriptEn: sayEn(c.name, `You got your glasses from us ${c.days} days ago. How do they feel? Any pressure on the nose or ears? If anything is wrong, please come to the shop. We will set it right in 5 minutes, at no charge.`),
     message: note(c.name, `Naya chashma kaisa lag raha hai? 👓`, `Naak ya kaan par dabta ho, ya neeche khisakta ho, to dukaan par aa jaiye. 5 minute mein theek kar denge, koi charge nahi.`),
+    scriptGu: sayGu(c.name, `તમે ${c.days} દિવસ પહેલાં અમારે ત્યાંથી ચશ્મા બનાવ્યા હતા. કેવા લાગે છે? નાક કે કાન પર દબાતા તો નથી ને? કંઈ પણ તકલીફ હોય તો દુકાને આવી જજો, 5 મિનિટમાં સરખા કરી આપીશું. કોઈ ચાર્જ નથી.`),
+    messageEn: noteEn(c.name, `How do your new glasses feel? 👓`, `If they press on the nose or ears, or slip down, please come to the shop. We will set them right in 5 minutes, at no charge.`),
+    messageGu: noteGu(c.name, `નવા ચશ્મા કેવા લાગે છે? 👓`, `નાક કે કાન પર દબાતા હોય, અથવા નીચે સરકતા હોય, તો દુકાને આવી જજો. 5 મિનિટમાં સરખા કરી આપીશું, કોઈ ચાર્જ નથી.`),
   }),
   frame_maintenance: (c) => ({
     script: say(c.name, `Aapke chashme ko 6 mahine ho gaye hain. Ek baar dukaan par le aaiye. Screw kas denge, nose pad dekh lenge aur chashma saaf kar denge. Koi charge nahi. Is hafte kis din aa sakte hain?`),
     scriptEn: sayEn(c.name, `Your glasses are 6 months old now. Please bring them to the shop once. We will tighten the screws, check the nose pads and clean them, at no charge. Which day can you come this week?`),
     message: note(c.name, `Aapke chashme ko 6 mahine ho gaye hain 👓 Ek baar dukaan par le aaiye.`, `Screw kas denge, nose pad dekh lenge aur chashma saaf kar denge. 5 minute lagte hain, koi charge nahi.`),
+    scriptGu: sayGu(c.name, `તમારા ચશ્માને 6 મહિના થઈ ગયા છે. એક વાર દુકાને લઈ આવજો. સ્ક્રૂ ટાઈટ કરી દઈશું, નોઝ પેડ જોઈ લઈશું અને ચશ્મા સાફ કરી આપીશું. કોઈ ચાર્જ નથી. આ અઠવાડિયે કયા દિવસે આવી શકશો?`),
+    messageEn: noteEn(c.name, `Your glasses are 6 months old now 👓 Please bring them to the shop once.`, `We will tighten the screws, check the nose pads and clean them. It takes 5 minutes, at no charge.`),
+    messageGu: noteGu(c.name, `તમારા ચશ્માને 6 મહિના થઈ ગયા છે 👓 એક વાર દુકાને લઈ આવજો.`, `સ્ક્રૂ ટાઈટ કરી દઈશું, નોઝ પેડ જોઈ લઈશું અને ચશ્મા સાફ કરી આપીશું. 5 મિનિટ લાગે છે, કોઈ ચાર્જ નથી.`),
   }),
   eye_test: (c) => ({
     script: say(c.name, `Aapki aankhon ki jaanch ko lagbhag ek saal ho gaya hai. Itne samay mein number badal sakta hai. Is hafte aa jaiye, jaanch free hai. Aapka purana number hamare paas likha hua hai.`),
     scriptEn: sayEn(c.name, `It is about a year since your eye test, and the number can change in that time. Please come this week, the test is free. We have your old number with us.`),
     message: note(c.name, `Aapki aankhon ki jaanch ko ek saal ho gaya hai 👓 Itne samay mein number badal sakta hai.`, `Is hafte aa jaiye. Jaanch free hai, 10 minute lagte hain.`),
+    scriptGu: sayGu(c.name, `તમારી આંખોની તપાસને લગભગ એક વર્ષ થઈ ગયું છે. આટલા સમયમાં નંબર બદલાઈ શકે છે. આ અઠવાડિયે આવી જજો, તપાસ મફત છે. તમારો જૂનો નંબર અમારી પાસે લખેલો છે.`),
+    messageEn: noteEn(c.name, `It is a year since your eye test 👓 The number can change in that time.`, `Please come this week. The test is free and takes 10 minutes.`),
+    messageGu: noteGu(c.name, `તમારી આંખોની તપાસને એક વર્ષ થઈ ગયું છે 👓 આટલા સમયમાં નંબર બદલાઈ શકે છે.`, `આ અઠવાડિયે આવી જજો. તપાસ મફત છે, 10 મિનિટ લાગે છે.`),
   }),
   frame_upgrade: (c) => ({
     script: say(c.name, `Aapka chashma ab lagbhag ${Math.round(c.days / 30)} mahine purana ho gaya hai. Theek chal raha hai? Dukaan par naye frame aaye hain. Aap kahen to WhatsApp par photo bhej doon?`),
     scriptEn: sayEn(c.name, `Your glasses are now about ${Math.round(c.days / 30)} months old. Are they still fine? New frames have come to the shop. Shall I send you photos on WhatsApp?`),
     message: note(c.name, `Dukaan par naye frame aaye hain 👓`, `Photo dekhne ho to "photo" likh dijiye, hum bhej denge. Ya aakar pehen kar dekhiye.`),
+    scriptGu: sayGu(c.name, `તમારા ચશ્મા હવે લગભગ ${Math.round(c.days / 30)} મહિના જૂના થઈ ગયા છે. બરાબર ચાલે છે? દુકાનમાં નવી ફ્રેમ આવી છે. તમે કહો તો WhatsApp પર ફોટા મોકલું?`),
+    messageEn: noteEn(c.name, `New frames have come to the shop 👓`, `To see photos, reply "photo" and we will send them. Or come and try them on.`),
+    messageGu: noteGu(c.name, `દુકાનમાં નવી ફ્રેમ આવી છે 👓`, `ફોટા જોવા હોય તો "photo" લખજો, અમે મોકલી આપીશું. અથવા આવીને પહેરી જુઓ.`),
   }),
   fragrance_refill: (c) => ({
     script: say(c.name, `Aap ${named(c.refillPicks[0]?.name ?? c.item, c.kind)} le gaye the. Khatam hone aaya ho to pack karke rakh doon?`),
     scriptEn: sayEn(c.name, `You bought ${named(c.refillPicks[0]?.name ?? c.item, c.kind)} from us. If it is about to finish, shall I pack one and keep it for you?`),
     message: refillMessage(c.name, c.refillPicks.length ? c.refillPicks : [{ fragranceId: '', name: c.item }], c.kind),
+    scriptGu: sayGu(c.name, `તમે ${named(c.refillPicks[0]?.name ?? c.item, c.kind)} લઈ ગયા હતા. પૂરું થવા આવ્યું હોય તો પેક કરીને રાખી મૂકું?`),
+    messageEn: noteEn(c.name, `If your *${named(c.refillPicks[0]?.name ?? c.item, c.kind)}* is about to finish, please tell us. We will pack one and keep it for you.`, `Just reply "yes".`),
+    messageGu: noteGu(c.name, `તમારું *${named(c.refillPicks[0]?.name ?? c.item, c.kind)}* પૂરું થવા આવ્યું હોય તો કહેજો. અમે પેક કરીને રાખી મૂકીશું.`, `બસ "હા" લખી દેજો.`),
   }),
   fragrance_new: (c) => ({
     script: say(c.name, `Dukaan par naya ${c.kind} aaya hai${c.newPicks[0] ? `, ${c.newPicks[0].name}` : ''}. Jab bhi is taraf aana ho, ek baar laga kar dekhiye.`),
@@ -449,6 +473,9 @@ const MESSAGES: Record<RecallType, (c: MessageContext) => { script: string; scri
     message: c.newPicks.length
       ? newArrivalMessage(c.name, c.refillPicks[0], c.newPicks, c.kind)
       : note(c.name, `Dukaan par naya ${c.kind} aaya hai 🌸`, `Jab bhi is taraf aana ho, laga kar dekhiye.`),
+    scriptGu: sayGu(c.name, `દુકાનમાં નવું ${kindGu(c.kind)} આવ્યું છે${c.newPicks[0] ? `, ${c.newPicks[0].name}` : ''}. આ બાજુ આવવાનું થાય ત્યારે એક વાર લગાવીને જોજો.`),
+    messageEn: noteEn(c.name, `New ${c.kind} has come to the shop${c.newPicks[0] ? `: *${c.newPicks[0].name}*${c.newPicks[0].price ? `, from ₹${c.newPicks[0].price}` : ''}` : ''} 🌸`, `Please try it when you come this way.`),
+    messageGu: noteGu(c.name, `દુકાનમાં નવું ${kindGu(c.kind)} આવ્યું છે${c.newPicks[0] ? `: *${c.newPicks[0].name}*${c.newPicks[0].price ? `, ₹${c.newPicks[0].price} થી શરૂ` : ''}` : ''} 🌸`, `આ બાજુ આવવાનું થાય ત્યારે લગાવીને જોજો.`),
   }),
 };
 
@@ -464,7 +491,7 @@ const SNAPSHOT_DOC = 'recalls';
 const SNAPSHOT_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 const SNAPSHOT_MAX_BYTES = 900_000;
 /** Bump when the response shape changes, so an older stored snapshot is recomputed. */
-const SNAPSHOT_VERSION = 7;
+const SNAPSHOT_VERSION = 8;
 // Stored gzipped (base64): the plain JSON is several hundred KB, close to the document size limit.
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -884,7 +911,7 @@ const makeTask = (
   const newPicks = isFragrance ? pickNewArrivals(catalog, bought, referenceDate) : [];
 
   const kind = kindWord(bought[0]?.type);
-  const { script, scriptEn, message } = MESSAGES[due.type]({ name: entry.name, days: due.days, item: due.item, refillPicks, newPicks, kind });
+  const { script, scriptEn, scriptGu, message, messageEn, messageGu } = MESSAGES[due.type]({ name: entry.name, days: due.days, item: due.item, refillPicks, newPicks, kind });
   const follow = followUpMessage(entry.name);
   const refillText = refillPicks.length > 0 ? refillMessage(entry.name, refillPicks, kind) : null;
   const newText = newPicks.length > 0 ? newArrivalMessage(entry.name, refillPicks[0], newPicks, kind) : null;
@@ -904,7 +931,9 @@ const makeTask = (
     otherReasons: others.map((o) => ({ recallType: o.type, label: RECALL_RULES[o.type].label })),
     callScript: script,
     callScriptEn: scriptEn,
+    callScriptGu: scriptGu,
     messageText: message,
+    texts: { hi: message, en: messageEn, gu: messageGu },
     waLink: buildWaLink(entry.phone, message),
     followUp: { messageText: follow, waLink: buildWaLink(entry.phone, follow) },
     contactPreference: entry.contactPreference,

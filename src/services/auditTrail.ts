@@ -138,7 +138,7 @@ export const areaOf = (path: string) => path.split('/')[1] ?? '';
 const FIELD_LABEL: Record<string, string> = {
   sellPrice: 'Sell price', costPrice: 'Cost price', storePrice: 'Store price', mrp: 'MRP', stock: 'Stock', quantity: 'Quantity',
   price: 'Price', name: 'Name', houseName: 'House name', companyName: 'Brand', frameCode: 'Code', mobileNumber: 'Mobile',
-  address: 'Address', email: 'Email', discount: 'Discount', billDate: 'Bill date', notes: 'Notes', category: 'Category',
+  address: 'Address', language: 'Message language', email: 'Email', discount: 'Discount', billDate: 'Bill date', notes: 'Notes', category: 'Category',
   type: 'Type', isArchived: 'Archived', amount: 'Amount', method: 'Method', writeoff: 'Write-off', customer: 'Customer',
   payments: 'Payments paid', acquisitionSource: 'Source', fragranceGrade: 'Grade', status: 'Status', date: 'Date',
 };

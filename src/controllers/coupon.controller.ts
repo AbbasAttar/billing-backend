@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { Coupon, ICoupon } from '../models/Coupon.model';
-import { activeCoupons, CouponError, couponProblem, isActive, issueCallOffer, issueCoupon, normalizeCode } from '../services/coupons';
+import { activeCoupons, CouponError, couponProblem, couponTexts, isActive, issueCallOffer, issueCoupon, normalizeCode } from '../services/coupons';
 import { invalidateRecallCache } from '../services/recallEngine';
 
 const waLink = (phone: string | undefined, text: string) => {
@@ -9,7 +9,7 @@ const waLink = (phone: string | undefined, text: string) => {
   return `https://api.whatsapp.com/send?phone=${to}&text=${encodeURIComponent(text)}`;
 };
 
-const view = (c: ICoupon) => ({ ...c, active: isActive(c), waLink: waLink(c.phone, c.message) });
+const view = (c: ICoupon) => ({ ...c, active: isActive(c), texts: couponTexts(c), waLink: waLink(c.phone, c.message) });
 
 function fail(error: unknown, res: Response, next: NextFunction) {
   if (error instanceof CouponError) {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { amountFor, callOfferMessage, couponProblem, fitProblem, normalizeCode, randomCode, refillMessage, refillOffer } from '../src/services/coupons';
+import { amountFor, callOfferMessage, couponProblem, couponTexts, fitProblem, normalizeCode, randomCode, refillMessage, refillOffer } from '../src/services/coupons';
 
 const attar = { _id: 'g1', type: 'attar', name: 'Gulab', variants: [{ label: 'Grade 1', sellPrice: 600 }, { label: 'Grade 2', sellPrice: 250 }] };
 const perfume = { _id: 'p1', type: 'perfume', name: 'Aura 80ml', variants: [{ label: '80ml', sellPrice: 1200 }] };
@@ -105,5 +105,21 @@ describe('offers given on a call', () => {
   it('the message has the code, the amount and the day', () => {
     const m = callOfferMessage('test rana', { amount: 200, minBill: 1500 }, 'AOH-K7M2', new Date('2027-01-06T18:29:59Z'));
     for (const x of ['Test ji', '₹200 off', 'AOH-K7M2', '₹1,500', '6 Jan']) expect(m).toContain(x);
+  });
+});
+
+describe('offers in every language', () => {
+  const base = { customerName: 'test rana', code: 'AOH-K7M2', expiresAt: new Date('2027-01-06T18:29:59Z'), message: 'hindi', target: {} };
+  it.each([
+    ['call offer', { ...base, kind: 'amount' as const, amount: 200, target: { any: true, minBill: 1500 } }, ['₹200', '₹1,500']],
+    ['refill', { ...base, kind: 'amount' as const, amount: 60, productName: 'Majmua', sizeLabel: '12 ml', productType: 'attar', basePrice: 600 }, ['Majmua 12 ml attar', '₹600', '₹540']],
+    ['refill tester', { ...base, kind: 'tester' as const, amount: 0, productName: 'Majmua', productType: 'attar', basePrice: 100 }, ['Majmua attar', '3 ml']],
+    ['new arrival', { ...base, kind: 'tester' as const, amount: 0, productType: 'attar', testerName: 'Oudh' }, ['*Oudh*', '3 ml', '12 ml']],
+  ])('%s keeps the same facts', (_n, c, facts) => {
+    const t = couponTexts(c);
+    expect(t.hi).toBe('hindi');
+    expect(t.en).toMatch(/^Hello Test ji/);
+    expect(t.gu).toMatch(/^નમસ્તે Test જી/);
+    for (const x of [t.en, t.gu]) for (const f of [...facts, 'AOH-K7M2', '6 Jan']) expect(x).toContain(f);
   });
 });

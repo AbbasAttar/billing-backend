@@ -15,6 +15,8 @@ export interface ICustomer extends BaseDoc {
   snoozedUntil?: Date;
   /** Recalls: how the shop should reach this customer (missing / 'auto' = each recall's own channel). */
   contactPreference?: 'auto' | 'call' | 'whatsapp' | 'no_contact';
+  /** Language for their messages; missing = picked from their town. */
+  language?: 'hi' | 'en' | 'gu' | '';
   /** Recalls: outcome of the last contact, unanswered calls in a row and when to try again. */
   lastContactOutcome?: string;
   noAnswerCount?: number;

@@ -30,6 +30,14 @@ describe('recall rules', () => {
       expect(t.callScriptEn).toMatch(/^Hello Asha/);
       expect(t.callScriptEn).not.toMatch(/undefined|aapka|chashma/);
     }
+    for (const t of all(r)) {
+      expect(t.texts.hi).toBe(t.messageText);
+      expect(t.texts.en).toMatch(/^Hello Asha/);
+      for (const x of [t.callScriptGu, t.texts.gu]) {
+        expect(x).toMatch(/^નમસ્તે Asha જી/);
+        expect(x).not.toMatch(/undefined|aapka|chashma/);
+      }
+    }
     expect(r.calls.find((t) => t.recallType === 'frame_fit_check')?.callScriptEn).toContain('10 days ago');
   });
 

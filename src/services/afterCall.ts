@@ -1,7 +1,7 @@
 import { BillFeedback } from '../models/BillFeedback.model';
 import { Customer } from '../models/Customer.model';
 import { Invoice } from '../models/Invoice.model';
-import { activeCoupons } from './coupons';
+import { activeCoupons, couponTexts } from './coupons';
 
 const iso = (v: any): string | null => (v ? new Date(v?.toDate?.() ?? v).toISOString() : null);
 
@@ -16,7 +16,7 @@ export async function afterCall(customerId: string) {
   const last = bills[0];
   const feedback: any = last ? await BillFeedback.findById(String(last._id)).lean() : null;
   return {
-    offers: offers.map((c) => ({ code: c.code, label: c.label, amount: c.amount, expiresAt: iso(c.expiresAt), message: c.message })),
+    offers: offers.map((c) => ({ code: c.code, label: c.label, amount: c.amount, expiresAt: iso(c.expiresAt), message: c.message, texts: couponTexts(c) })),
     lastBill: last ? { id: String(last._id), number: last.invoiceNumber ?? null, date: iso(last.billDate ?? last.createdAt) } : null,
     reviewAskedAt: iso(customer.reviewAskedAt),
     /** They already went on to Google from their last bill. */

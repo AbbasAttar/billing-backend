@@ -4,6 +4,7 @@ import { Fragrance } from '../models/Fragrance.model';
 import { Invoice } from '../models/Invoice.model';
 import { InvoiceItem } from '../models/InvoiceItem.model';
 import { isCatchAllFragrance } from './catchAllProducts';
+import { kindGu, SIGN_GU, type Texts } from './texts';
 
 /**
  * Follow-up coupons. The customer's last fragrance bill decides the offer; the code is locked to
@@ -159,6 +160,43 @@ export function callOfferMessage(name: string, o: { amount: number; minBill?: nu
     `Offer ${day(until)} tak hai.`,
     SIGN,
   ].join('\n');
+}
+
+/** The offer's message in every language, from what is saved on it. Works for offers made earlier too. */
+export function couponTexts(c: Pick<ICoupon, 'customerName' | 'code' | 'expiresAt' | 'message' | 'kind' | 'amount' | 'target' | 'productName' | 'productType' | 'sizeLabel' | 'basePrice' | 'testerName'>): Texts {
+  const who = firstName(c.customerName === 'Customer' ? '' : c.customerName);
+  const until = day(new Date(c.expiresAt));
+  const en = (...lines: string[]) => [`Hello ${who ? `${who} ji` : 'ji'} 🙏 ${lines[0]}`, ...lines.slice(1), SIGN].join('\n');
+  const gu = (...lines: string[]) => [`નમસ્તે ${who ? `${who} જી` : 'જી'} 🙏 ${lines[0]}`, ...lines.slice(1), SIGN_GU].join('\n');
+  const minBill = c.target?.minBill;
+
+  if (c.target?.any)
+    return {
+      hi: c.message,
+      en: en(`We have kept *${rs(c.amount)} off* for you.`, `Show the code *${c.code}* at the shop. ${minBill ? `It works on a bill of ${rs(minBill)} or more` : 'It works on glasses, sunglasses, attar or perfume'}.`, `The offer is open until ${until}.`),
+      gu: gu(`તમારા માટે *${rs(c.amount)} ની છૂટ* રાખી છે.`, `દુકાને કોડ *${c.code}* બતાવજો. ${minBill ? `${rs(minBill)} કે તેથી વધુના બિલ પર મળશે` : 'ચશ્મા, સનગ્લાસ, અત્તર કે પરફ્યુમ, કોઈ પણ વસ્તુ પર ચાલશે'}.`, `ઓફર ${until} સુધી છે.`),
+    };
+  if (c.testerName)
+    return {
+      hi: c.message,
+      en: en(`New ${typeWord(c.productType)} has come to the shop: *${c.testerName}* 🌸`, `Show the code *${c.code}*: buy any 12 ml attar or a perfume and get its 3 ml tester free.`, `The offer is open until ${until}.`),
+      gu: gu(`દુકાનમાં નવું ${kindGu(typeWord(c.productType))} આવ્યું છે: *${c.testerName}* 🌸`, `કોડ *${c.code}* બતાવજો: કોઈ પણ 12 ml અત્તર કે પરફ્યુમ લેશો તો આનું 3 ml ટેસ્ટર મફત.`, `ઓફર ${until} સુધી છે.`),
+    };
+  const what = `${c.productName ?? ''}${c.sizeLabel ? ` ${c.sizeLabel}` : ''} ${typeWord(c.productType)}`.replace(/\s+/g, ' ').trim();
+  const now = Number(c.basePrice) || 0;
+  return {
+    hi: c.message,
+    en: en(
+      `If your *${what}* is about to finish, this offer is for you.`,
+      c.kind === 'amount' ? `Show the code *${c.code}*: pay ${rs(now - c.amount)} instead of ${rs(now)}.` : `Show the code *${c.code}*: a 3 ml tester comes free with ${what}.`,
+      `The offer is open until ${until}. Reply "yes" and we will keep it packed.`,
+    ),
+    gu: gu(
+      `તમારું *${what}* પૂરું થવા આવ્યું હોય તો આ ઓફર તમારા માટે છે.`,
+      c.kind === 'amount' ? `કોડ *${c.code}* બતાવજો: ${rs(now)} ની જગ્યાએ ${rs(now - c.amount)} લાગશે.` : `કોડ *${c.code}* બતાવજો: ${what} સાથે 3 ml નું એક ટેસ્ટર મફત.`,
+      `ઓફર ${until} સુધી છે. "હા" લખી દેજો, અમે પેક કરીને રાખી મૂકીશું.`,
+    ),
+  };
 }
 
 /** An offer the owner gives on a call: his own amount and days, good on any item, for that customer only. */

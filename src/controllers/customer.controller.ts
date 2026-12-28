@@ -221,7 +221,7 @@ export const getCustomerSummary = async (req: Request, res: Response, next: Next
 export const getCustomersOverview = async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const [customers, invoices] = await Promise.all([
-      Customer.find({}).select('name mobileNumber address dateOfBirth notes contactPreference phoneInvalid createdAt').lean(),
+      Customer.find({}).select('name mobileNumber address dateOfBirth notes contactPreference phoneInvalid language createdAt').lean(),
       Invoice.find({}).select('customer total payments billDate createdAt').lean(),
     ]);
     const totals = totalsByCustomer(invoices as any[]);
@@ -237,6 +237,7 @@ export const getCustomersOverview = async (_req: Request, res: Response, next: N
           notes: c.notes ?? '',
           contactPreference: c.contactPreference ?? 'auto',
           phoneInvalid: !!c.phoneInvalid,
+          language: c.language ?? '',
           createdAt: c.createdAt ?? null,
           ...(totals.get(id) ?? NO_TOTALS),
         };
