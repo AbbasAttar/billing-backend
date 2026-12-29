@@ -417,13 +417,13 @@ export function getStoreInfo() {
     hours: [
       {
         day: 'Mon-Sat',
-        open: process.env.STORE_HOURS_WEEKDAY_OPEN || '10:00',
+        open: process.env.STORE_HOURS_WEEKDAY_OPEN || '08:30',
         close: process.env.STORE_HOURS_WEEKDAY_CLOSE || '20:00',
       },
       {
         day: 'Sun',
-        open: process.env.STORE_HOURS_SUNDAY_OPEN || '09:00',
-        close: process.env.STORE_HOURS_SUNDAY_CLOSE || '13:00',
+        open: process.env.STORE_HOURS_SUNDAY_OPEN || '09:30',
+        close: process.env.STORE_HOURS_SUNDAY_CLOSE || '12:30',
       },
     ],
     mapEmbedUrl:
