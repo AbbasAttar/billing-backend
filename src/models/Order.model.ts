@@ -34,6 +34,7 @@ export interface IOrder extends BaseDoc {
   razorpayOrderId: string;
   payMode?: 'online' | 'later';
   razorpayPaymentId?: string;
+  paidAt?: Date;
   invoiceNumber?: string | null;
   status: OrderStatus;
   customerName: string;

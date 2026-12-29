@@ -125,9 +125,14 @@ function toInStoreRow(inv: any) {
   };
 }
 
-function toOnlineRow(ord: any) {
-  const paid =
-    ord.status === 'paid' || ord.status === 'fulfilled' ? ord.total : (ord.tokenAmount ?? 0);
+/** Money received for a website order. Only an order waiting for a lens price can be part paid. */
+export function orderPaid(ord: any): number {
+  if (ord.status === 'pending') return 0;
+  const inFull = !ord.lensQuotePending || ord.balancePaid || ord.status === 'paid' || ord.status === 'fulfilled';
+  return inFull ? ord.total ?? 0 : ord.tokenAmount ?? 0;
+}
+
+export function toOnlineRow(ord: any) {
   return {
     _id: ord._id,
     source: 'online' as const,
@@ -142,7 +147,8 @@ function toOnlineRow(ord: any) {
     total: ord.total,
     subtotal: ord.subtotal,
     discount: 0,
-    payments: [{ amount: paid, method: 'online' as const, date: new Date(ord.updatedAt).toISOString() }],
+    // The day the money came, which stays the same while the order is packed and sent.
+    payments: [{ amount: orderPaid(ord), method: 'online' as const, date: new Date(ord.paidAt ?? ord.createdAt).toISOString() }],
     billDate: new Date(ord.createdAt).toISOString(),
     createdAt: ord.createdAt,
     orderStatus: ord.status,
@@ -164,7 +170,7 @@ async function fetchOrders(opts: { from?: Date; to?: Date; dueOnly?: boolean }):
 
   // createdAt desc matches the existing (status, createdAt DESC) composite index.
   let orders: any[] = await Order.find(filter).sort({ createdAt: -1 }).lean();
-  if (opts.dueOnly) orders = orders.filter((o) => (o.tokenAmount ?? 0) < (o.total ?? 0));
+  if (opts.dueOnly) orders = orders.filter((o) => orderPaid(o) < (o.total ?? 0));
 
   // Auto-assign INV numbers to paid orders that don't have one yet (oldest first)
   const missing = orders.filter((o) => !o.invoiceNumber).sort((a, b) => toMillis(a.createdAt) - toMillis(b.createdAt));

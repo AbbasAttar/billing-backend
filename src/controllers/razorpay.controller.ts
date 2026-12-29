@@ -54,7 +54,7 @@ export function sanitizeRecipients(raw: unknown): IOrderRecipient[] | undefined 
 async function markPaid(razorpayOrderId: string, razorpayPaymentId: string): Promise<void> {
   const order = await Order.findOneAndUpdate(
     { razorpayOrderId, status: { $in: ['pending', 'cancelled'] } },
-    { status: 'paid', razorpayPaymentId },
+    { status: 'paid', razorpayPaymentId, paidAt: new Date() },
     { new: true }
   ).lean();
   if (!order) return;
@@ -303,6 +303,7 @@ export const updateOrderStatus = async (req: Request, res: Response, next: NextF
     }
 
     const update: Record<string, unknown> = { status };
+    if (status === 'paid') update.paidAt = new Date();
     if (note !== undefined) update.note = note;
     if (status === 'dispatched') {
       update.waybillNo = waybillNo;
