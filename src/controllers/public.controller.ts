@@ -1,4 +1,5 @@
 import { fetchGoogleRating } from '../services/googleRating.service';
+import { BLOG_EVENTS, BLOG_SOURCES, isLive, recordBlogEvent } from '../services/blogStats';
 import { Request, Response, NextFunction } from 'express';
 import {
   listPublicProducts,
@@ -14,6 +15,7 @@ import { pickBestRule } from '../services/lensRuleMatch';
 import { fetchInstagramFeed, refreshInstagramToken, invalidateInstagramCache } from '../services/instagram.service';
 
 const TOKEN_REFRESH_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
+import { getRecentSales } from '../services/recentSales';
 import { SiteSetting } from '../models/SiteSetting.model';
 import { BlogPost } from '../models/BlogPost.model';
 import { OpticalLens } from '../models/OpticalLens.model';
@@ -168,10 +170,12 @@ export const getBlogList = async (req: Request, res: Response, next: NextFunctio
     const filter: any = { isPublished: true };
     const cat = req.query.category as string | undefined;
     if (cat && ['optical', 'fragrance'].includes(cat)) filter.category = cat;
-    const posts = await BlogPost.find(filter)
+    const all = await BlogPost.find(filter)
       .select('-content')
       .sort({ publishedAt: -1 })
       .lean();
+    // An article dated in the future waits for its day.
+    const posts = all.filter((p: any) => isLive(p));
     res.json({ success: true, data: posts, meta: { total: posts.length } });
   } catch (err) {
     next(err);
@@ -181,8 +185,21 @@ export const getBlogList = async (req: Request, res: Response, next: NextFunctio
 export const getBlogBySlug = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const post = await BlogPost.findOne({ slug: req.params.slug, isPublished: true }).lean();
-    if (!post) { res.status(404).json({ success: false, message: 'Blog post not found' }); return; }
+    if (!post || !isLive(post as any)) { res.status(404).json({ success: false, message: 'Blog post not found' }); return; }
     res.json({ success: true, data: post });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** POST /public/blog/:slug/event { type, from } — sent by the reader's browser, so crawlers and link previews are not counted. */
+export const postBlogEvent = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { type, from } = req.body ?? {};
+    if (!BLOG_EVENTS.includes(type)) { res.status(400).json({ success: false, message: 'Unknown event' }); return; }
+    const counted = await recordBlogEvent(String(req.params.slug), type, BLOG_SOURCES.includes(from) ? from : 'other');
+    if (!counted) { res.status(404).json({ success: false, message: 'Blog post not found' }); return; }
+    res.json({ success: true });
   } catch (err) {
     next(err);
   }
@@ -201,6 +218,16 @@ export const getGoogleRating = async (_req: Request, res: Response) => {
 
 export const getStore = async (_req: Request, res: Response) => {
   res.json({ success: true, data: getStoreInfo() });
+};
+
+/** What was bought lately, without names, prices or counts. A failure only hides the section. */
+export const getRecentSalesList = async (_req: Request, res: Response) => {
+  try {
+    res.json({ success: true, data: await getRecentSales() });
+  } catch (err) {
+    console.error('[recent sales]', (err as Error).message);
+    res.set('Cache-Control', 'no-store').json({ success: true, data: [] });
+  }
 };
 
 export const getInstagramPosts = async (_req: Request, res: Response, next: NextFunction) => {

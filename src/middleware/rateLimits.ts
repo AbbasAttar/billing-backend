@@ -35,6 +35,9 @@ export const authRateLimit = perMinute(Number(process.env.AUTH_RATE_LIMIT_PER_MI
 /** /public/upload: anonymous checkout uploads write to Storage. */
 export const uploadRateLimit = perMinute(Number(process.env.UPLOAD_RATE_LIMIT_PER_MIN) || 10);
 
+/** /public/blog/:slug/event: a person opens a few articles a minute, not dozens. */
+export const readerRateLimit = perMinute(Number(process.env.READER_RATE_LIMIT_PER_MIN) || 20);
+
 /** /public/google-rating: every call is a billable Google Places request. */
 export const ratingRateLimit = perMinute(Number(process.env.RATING_RATE_LIMIT_PER_MIN) || 6);
 
