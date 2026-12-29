@@ -418,19 +418,19 @@ export function getStoreInfo() {
       {
         day: 'Mon-Sat',
         open: process.env.STORE_HOURS_WEEKDAY_OPEN || '10:00',
-        close: process.env.STORE_HOURS_WEEKDAY_CLOSE || '21:00',
+        close: process.env.STORE_HOURS_WEEKDAY_CLOSE || '20:00',
       },
       {
         day: 'Sun',
-        open: process.env.STORE_HOURS_SUNDAY_OPEN || '11:00',
-        close: process.env.STORE_HOURS_SUNDAY_CLOSE || '20:00',
+        open: process.env.STORE_HOURS_SUNDAY_OPEN || '09:00',
+        close: process.env.STORE_HOURS_SUNDAY_CLOSE || '13:00',
       },
     ],
     mapEmbedUrl:
       process.env.STORE_MAP_EMBED_URL ||
       'https://maps.google.com/maps?q=Nagar+Palika+Complex+Dahod+Gujarat&t=&z=15&ie=UTF8&iwloc=&output=embed',
-    lat: parseFloat(process.env.STORE_LAT || '22.8378'),
-    lng: parseFloat(process.env.STORE_LNG || '74.2597'),
+    lat: parseFloat(process.env.STORE_LAT || '22.8413595'),
+    lng: parseFloat(process.env.STORE_LNG || '74.2501701'),
   };
 }
 
