@@ -117,8 +117,13 @@ export const handleWebhook = async (req: Request, res: Response, next: NextFunct
     const signature = req.headers['x-razorpay-signature'] as string;
     const secret = env.RAZORPAY_WEBHOOK_SECRET;
 
-    // req.body is a raw Buffer (mounted before express.json())
-    const rawBody = req.body as Buffer;
+    // The signature covers the exact bytes sent. Cloud Functions parses the body before Express sees it
+    // and keeps those bytes in rawBody; elsewhere express.raw (app.ts) leaves them in body.
+    const rawBody = (req as Request & { rawBody?: Buffer }).rawBody ?? req.body;
+    if (!Buffer.isBuffer(rawBody) || !signature) {
+      res.status(400).json({ message: 'Invalid webhook request' });
+      return;
+    }
 
     // Without a configured secret the payload cannot be trusted, so reject rather than skip the check.
     if (!secret) {

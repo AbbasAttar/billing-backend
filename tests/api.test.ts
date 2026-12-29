@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import express from 'express';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { chain, hmacHex } from './helpers';
@@ -322,6 +323,18 @@ describe('Razorpay', () => {
     expect((await webhook('deadbeef')).status).toBe(400);
     expect((await webhook()).status).toBe(400);
     expect(Order.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('webhook works when Cloud Functions has already parsed the body', async () => {
+    const cloud = express();
+    cloud.use(express.json({ verify: (req, _res, buf) => { (req as any).rawBody = buf; } }));
+    cloud.use(app);
+    Order.findOneAndUpdate.mockReturnValue(chain({ _id: 'o1', invoiceNumber: 'X', customerName: 'A', total: 1, items: [] }));
+    const send = (sig: string) => request(cloud).post('/api/razorpay/webhook').set('Content-Type', 'application/json').set('x-razorpay-signature', sig).send(capturedEvent);
+    expect((await send('deadbeef')).status).toBe(400);
+    expect(Order.findOneAndUpdate).not.toHaveBeenCalled();
+    expect((await send(hmacHex(env.RAZORPAY_WEBHOOK_SECRET, capturedEvent))).status).toBe(200);
+    expect(Order.findOneAndUpdate).toHaveBeenCalledTimes(1);
   });
 
   it('webhook with a valid signature marks the order paid', async () => {
