@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import { User } from '../models/User.model';
 import { getAdminAuth } from '../lib/firebaseAdmin';
 import { env } from '../config/env';
-import { issueCustomerToken, safeEqual } from '../lib/sessionToken';
+import { issueGoogleToken, issueCustomerToken, safeEqual } from '../lib/sessionToken';
 import { customerPhoneFrom } from '../middleware/auth';
 
 // POST /api/auth/register
@@ -295,4 +295,14 @@ export async function markEmailVerified(req: Request, res: Response) {
     console.error('[auth] markEmailVerified error:', err);
     res.status(500).json({ message: 'Could not mark email verified.' });
   }
+}
+
+// POST /api/auth/google-session
+// Body: { email, secret } — called by the website's server right after Google signed someone in.
+// Gives them the pass that lets them see the orders placed from that account.
+export function googleSession(req: Request, res: Response) {
+  const { email, secret } = (req.body ?? {}) as { email?: string; secret?: string };
+  if (!env.INTERNAL_API_SECRET || !safeEqual(secret, env.INTERNAL_API_SECRET)) return res.status(403).json({ message: 'Forbidden.' });
+  if (typeof email !== 'string' || !/^\S+@\S+$/.test(email.trim())) return res.status(400).json({ message: 'email required.' });
+  res.json({ token: issueGoogleToken(email) });
 }

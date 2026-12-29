@@ -47,7 +47,7 @@ router.get('/store', publicCache(3600, 7200), getStore);
 // Asked live from Google each time; each call counts against the key's monthly quota.
 router.get('/google-rating', ratingRateLimit, getGoogleRating);
 router.get('/checkout', getCheckoutOptions);
-router.post('/order', orderRateLimit, placeWebOrder);
+router.post('/order', orderRateLimit, attachCustomer, placeWebOrder);
 router.get('/recent-sales', publicCache(1800, 3600), getRecentSalesList);
 router.get('/instagram-posts', publicCache(300, 600), getInstagramPosts);
 router.get('/lens-catalog', publicCache(300, 600), getLensCatalog);

@@ -39,7 +39,7 @@ vi.mock('../src/models/Customer.model', () => ({ Customer }));
 
 import app from '../src/app';
 import { env } from '../src/config/env';
-import { issueCustomerToken, verifyCustomerToken } from '../src/lib/sessionToken';
+import { issueCustomerToken, issueGoogleToken, verifyCustomerToken } from '../src/lib/sessionToken';
 
 const PHONE = '9876543210';
 const OTHER = '1111111111';
@@ -248,6 +248,27 @@ describe('/public per-user endpoints', () => {
     expect(JSON.stringify(filter)).not.toContain('victim');
     const emailClause = filter.$or.find((c: any) => c.customerEmail).customerEmail.$regex as RegExp;
     expect(emailClause.test('asha@mail.com')).toBe(true);
+  });
+
+  it('a Google customer sees only the orders of that Google account', async () => {
+    const google = { Authorization: `Bearer ${issueGoogleToken('Asha@Mail.com')}` };
+    Order.find.mockReturnValue(chain([]));
+    await request(app).get('/api/public/my-orders?email=victim@mail.com&phone=9999999999').set(google);
+    const filter = Order.find.mock.calls[0][0];
+    expect(filter.$or).toBeUndefined();
+    expect(filter.customerEmail.$regex.test('asha@mail.com')).toBe(true);
+    expect(filter.customerEmail.$regex.test('victim@mail.com')).toBe(false);
+    Order.findById.mockReturnValue(chain({ _id: 'o1', customerPhone: PHONE, customerEmail: 'asha@mail.com' }));
+    expect((await request(app).get('/api/public/orders/o1').set(google)).status).toBe(200);
+    Order.findById.mockReturnValue(chain({ _id: 'o2', customerPhone: PHONE, customerEmail: 'other@mail.com' }));
+    expect((await request(app).get('/api/public/orders/o2').set(google)).status).toBe(403);
+    // A Google pass is not a phone pass.
+    expect((await request(app).get('/api/public/my-invoices?phone=9999999999').set(google)).status).toBe(401);
+  });
+
+  it('gives a Google pass only to the website server', async () => {
+    expect((await request(app).post('/api/auth/google-session').send({ email: 'a@b.com', secret: 'wrong' })).status).toBe(403);
+    expect((await request(app).post('/api/auth/google-session').send({ email: 'a@b.com' })).status).toBe(403);
   });
 
   it('my-orders escapes regex characters in a legacy email', async () => {

@@ -40,6 +40,8 @@ export interface IOrder extends BaseDoc {
   customerName: string;
   customerPhone: string;
   customerEmail?: string;
+  /** The signed-in phone account that placed it; customerPhone is the number typed for this order. */
+  accountPhone?: string;
   delivery: 'home' | 'pickup';
   address?: string;
   city?: string;

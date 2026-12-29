@@ -183,7 +183,7 @@ export const createBalanceOrder = async (req: Request, res: Response, next: Next
     const order = await Order.findById(id).lean();
 
     if (!order) { res.status(404).json({ message: 'Order not found' }); return; }
-    if (!customerOwns(req, res, order.customerPhone)) return;
+    if (!customerOwns(req, res, order.customerPhone, { email: order.customerEmail, phone: order.accountPhone })) return;
     if (!order.lensQuotePending) { res.status(400).json({ message: 'No lens quote pending on this order' }); return; }
     if (order.balancePaid) { res.status(400).json({ message: 'Balance already paid' }); return; }
     if (!order.adminLensPrice || order.adminLensPrice <= 0) {

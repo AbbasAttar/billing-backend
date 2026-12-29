@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { env } from '../config/env';
 import { getAdminAuth } from '../lib/firebaseAdmin';
-import { verifyCustomerToken } from '../lib/sessionToken';
+import { verifyCustomerToken, verifyGoogleToken } from '../lib/sessionToken';
 import { requiredRole, type StaffRole } from './accessPolicy';
 import { DEV_ADMIN, isDevBypassRequest } from '../lib/devAuthBypass';
 
@@ -23,6 +23,8 @@ declare global {
       user?: StaffUser;
       /** Set by attachCustomer when a valid customer session token was sent (digits-only phone). */
       customerPhone?: string;
+      /** Set by attachCustomer for someone signed in with Google (verified email, lower case). */
+      customerEmail?: string;
     }
   }
 }
@@ -133,6 +135,7 @@ export function attachCustomer(req: Request, _res: Response, next: NextFunction)
   if (token) {
     const phone = verifyCustomerToken(token);
     if (phone) req.customerPhone = phone;
+    else req.customerEmail = verifyGoogleToken(token) ?? undefined;
   }
   next();
 }
@@ -167,7 +170,13 @@ export function customerPhoneFrom(req: Request, res: Response, legacyPhone: unkn
  * For single-document lookups by id: with a session token the document must belong to the
  * caller; without one it is only allowed (and logged) while CUSTOMER_AUTH_ENFORCE is off.
  */
-export function customerOwns(req: Request, res: Response, ownerPhone: string | undefined): boolean {
+export function customerOwns(req: Request, res: Response, ownerPhone: string | undefined, account: { email?: string; phone?: string } = {}): boolean {
+  if (req.customerEmail) {
+    if (account.email?.toLowerCase() === req.customerEmail) return true;
+    res.status(403).json({ success: false, message: 'Access denied' });
+    return false;
+  }
+  if (req.customerPhone && account.phone && account.phone === req.customerPhone) return true;
   if (!req.customerPhone) {
     if (env.CUSTOMER_AUTH_ENFORCE) {
       res.status(401).json({ success: false, message: 'Authentication required' });

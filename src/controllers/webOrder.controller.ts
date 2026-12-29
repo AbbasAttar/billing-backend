@@ -41,6 +41,9 @@ export const placeWebOrder = async (req: Request, res: Response, next: NextFunct
       status: 'pending',
       customerName: contact.name,
       customerPhone: contact.phone,
+      // The account comes from the sign-in, never from the form, because it decides who can see the order.
+      ...(req.customerEmail ? { customerEmail: req.customerEmail } : {}),
+      ...(req.customerPhone ? { accountPhone: req.customerPhone } : {}),
       delivery: contact.delivery,
       ...(contact.delivery === 'home' ? { address: contact.address, city: contact.city, state: contact.state, pincode: contact.pincode } : {}),
       ...priced,

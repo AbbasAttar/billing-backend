@@ -341,6 +341,9 @@ export const getMyOrders = async (req: Request, res: Response, next: NextFunctio
       phone = req.customerPhone;
       const user = await User.findOne({ phone }, { email: 1, emailVerified: 1 }).lean() as any;
       email = user?.emailVerified && user.email ? String(user.email).toLowerCase() : undefined;
+    } else if (req.customerEmail) {
+      phone = undefined;
+      email = req.customerEmail;
     } else if (env.CUSTOMER_AUTH_ENFORCE) {
       res.status(401).json({ success: false, message: 'Authentication required' });
       return;
@@ -357,6 +360,8 @@ export const getMyOrders = async (req: Request, res: Response, next: NextFunctio
     const orClauses: Record<string, unknown>[] = [];
     if (email) orClauses.push({ customerEmail: { $regex: new RegExp(`^${escapeRegex(email)}$`, 'i') } });
     if (phone) orClauses.push({ customerPhone: phone });
+    // Orders placed from this account with another number, such as a gift.
+    if (req.customerPhone) orClauses.push({ accountPhone: req.customerPhone });
     const filter: Record<string, unknown> = orClauses.length === 1 ? orClauses[0] : { $or: orClauses };
 
     const orders = await Order.find(filter).sort({ createdAt: -1 }).limit(50).lean();
@@ -447,7 +452,7 @@ export const getOrderById = async (req: Request, res: Response, next: NextFuncti
     const { id } = req.params;
     const order = await Order.findById(id).lean();
     if (!order) { res.status(404).json({ success: false, message: 'Order not found' }); return; }
-    if (!customerOwns(req, res, order.customerPhone)) return;
+    if (!customerOwns(req, res, order.customerPhone, { email: order.customerEmail, phone: order.accountPhone })) return;
     res.json({ success: true, data: order });
   } catch (err) {
     next(err);
