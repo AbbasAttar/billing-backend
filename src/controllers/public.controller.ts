@@ -1,3 +1,4 @@
+import { fetchGoogleRating } from '../services/googleRating.service';
 import { Request, Response, NextFunction } from 'express';
 import {
   listPublicProducts,
@@ -184,6 +185,17 @@ export const getBlogBySlug = async (req: Request, res: Response, next: NextFunct
     res.json({ success: true, data: post });
   } catch (err) {
     next(err);
+  }
+};
+
+/** The shop's live Google Maps rating. `no-store`: Google does not allow the rating to be cached. */
+export const getGoogleRating = async (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    res.json({ success: true, data: await fetchGoogleRating() });
+  } catch (error) {
+    console.error('[Google rating]', error instanceof Error ? error.message : error);
+    res.status(503).json({ success: false, message: 'Rating not available right now' });
   }
 };
 

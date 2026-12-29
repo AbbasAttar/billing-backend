@@ -8,6 +8,7 @@ import {
   getBlogList,
   getBlogBySlug,
   getStore,
+  getGoogleRating,
   getInstagramPosts,
   getLensCatalog,
   getLensPricingLookup,
@@ -23,7 +24,7 @@ import { createReviewDraft, getPublicBill, recordBillEvent, submitBillFeedback }
 
 import { uploadPrescription } from '../controllers/upload.controller';
 import { publicCache, publicRateLimit } from '../middleware/publicCache';
-import { uploadRateLimit } from '../middleware/rateLimits';
+import { ratingRateLimit, uploadRateLimit } from '../middleware/rateLimits';
 import { attachCustomer } from '../middleware/auth';
 
 const router = Router();
@@ -39,6 +40,8 @@ router.get('/homepage', publicCache(300, 600), getHomepage);
 router.get('/blog', publicCache(300, 600), getBlogList);
 router.get('/blog/:slug', publicCache(300, 600), getBlogBySlug);
 router.get('/store', publicCache(3600, 7200), getStore);
+// Asked live from Google each time; each call counts against the key's monthly quota.
+router.get('/google-rating', ratingRateLimit, getGoogleRating);
 router.get('/instagram-posts', publicCache(300, 600), getInstagramPosts);
 router.get('/lens-catalog', publicCache(300, 600), getLensCatalog);
 router.get('/lens-pricing-lookup', publicCache(300, 600), getLensPricingLookup);
