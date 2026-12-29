@@ -11,7 +11,7 @@ vi.mock('../src/lib/firebaseAdmin', () => ({
   getAdminMessaging: () => null,
 }));
 vi.mock('../src/config/database', () => ({ connectDB: vi.fn(async () => ({})) }));
-vi.mock('../src/services/fcm', () => ({ sendNewOrderNotification: vi.fn(async () => {}) }));
+vi.mock('../src/services/fcm', () => ({ sendOrderAlert: vi.fn(async () => {}) }));
 vi.mock('../src/utils/invoiceNumber', () => ({ generateInvoiceNumber: vi.fn(async () => 'INV-1') }));
 
 const User = vi.hoisted(() => ({
@@ -329,7 +329,7 @@ describe('Razorpay', () => {
     const res = await webhook(hmacHex(env.RAZORPAY_WEBHOOK_SECRET, capturedEvent));
     expect(res.status).toBe(200);
     expect(Order.findOneAndUpdate).toHaveBeenCalledWith(
-      { razorpayOrderId: 'order_1' }, expect.objectContaining({ status: 'paid' }), expect.anything(),
+      { razorpayOrderId: 'order_1', status: { $in: ['pending', 'cancelled'] } }, expect.objectContaining({ status: 'paid' }), expect.anything(),
     );
   });
 

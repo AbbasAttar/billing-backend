@@ -28,7 +28,11 @@ export interface IOrderRecipient {
 export type OrderStatus = 'pending' | 'paid' | 'preparing' | 'ready' | 'dispatched' | 'fulfilled' | 'cancelled';
 
 export interface IOrder extends BaseDoc {
+  /** Short number the customer sees. Orders before Dec 2026 have none. */
+  orderNo?: string;
+  /** Razorpay order id; for an order to be paid later, the same as orderNo. */
   razorpayOrderId: string;
+  payMode?: 'online' | 'later';
   razorpayPaymentId?: string;
   invoiceNumber?: string | null;
   status: OrderStatus;

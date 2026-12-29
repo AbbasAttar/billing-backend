@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import * as crypto from 'crypto';
 import { env } from '../config/env';
 import { Order, type IOrderRecipient } from '../models/Order.model';
-import { sendNewOrderNotification } from '../services/fcm';
+import { sendOrderAlert } from '../services/fcm';
 import { generateInvoiceNumber } from '../utils/invoiceNumber';
 import { safeEqual } from '../lib/sessionToken';
 import { customerOwns } from '../middleware/auth';
@@ -47,107 +47,26 @@ export function sanitizeRecipients(raw: unknown): IOrderRecipient[] | undefined 
   return list.length ? list : undefined;
 }
 
-async function fireOrderNotifications(order: {
-  customerName: string;
-  total: number;
-  items: { name: string; qty: number; price: number }[];
-}): Promise<void> {
-  sendNewOrderNotification(order.customerName, order.total, order.items.length).catch(() => {});
+/**
+ * Marks a website order paid, once. The browser and Razorpay's webhook both report the same payment,
+ * and a late report must not pull an order that is already packed or sent back to "paid".
+ */
+async function markPaid(razorpayOrderId: string, razorpayPaymentId: string): Promise<void> {
+  const order = await Order.findOneAndUpdate(
+    { razorpayOrderId, status: { $in: ['pending', 'cancelled'] } },
+    { status: 'paid', razorpayPaymentId },
+    { new: true }
+  ).lean();
+  if (!order) return;
+  if (!order.invoiceNumber) {
+    await Order.updateOne({ _id: order._id }, { invoiceNumber: await generateInvoiceNumber(new Date(order.createdAt as any)) });
+  }
+  await sendOrderAlert('paid', order as any);
 }
 
 function getCredentials() {
   return Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString('base64');
 }
-
-export const createOrder = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const {
-      amount,
-      customerName,
-      customerPhone,
-      customerEmail,
-      delivery,
-      address,
-      city,
-      state,
-      pincode,
-      items = [],
-      recipients,
-      shipping = 0,
-      lensQuotePending = false,
-      tokenAmount = 0,
-    } = req.body as {
-      amount: number;
-      customerName?: string;
-      customerPhone?: string;
-      customerEmail?: string;
-      delivery?: 'home' | 'pickup';
-      address?: string;
-      city?: string;
-      state?: string;
-      pincode?: string;
-      recipients?: unknown;
-      items?: { name: string; qty: number; price: number; productId?: string; slug?: string; category?: string; brand?: string; image?: string }[];
-      shipping?: number;
-      lensQuotePending?: boolean;
-      tokenAmount?: number;
-    };
-
-    if (!amount || amount <= 0) {
-      res.status(400).json({ message: 'Invalid amount' });
-      return;
-    }
-
-    const response = await fetch(`${RAZORPAY_API}/orders`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Basic ${getCredentials()}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        amount: Math.round(amount * 100),
-        currency: 'INR',
-        receipt: `receipt_${Date.now()}`,
-      }),
-    });
-
-    if (!response.ok) {
-      const error = await response.json();
-      res.status(502).json({ message: 'Razorpay order creation failed', error });
-      return;
-    }
-
-    const rzpOrder = await response.json() as { id: string };
-
-    // Save pending order to DB if customer info is present
-    if (customerName && customerPhone) {
-      const subtotal = amount - (shipping ?? 0);
-      await Order.create({
-        razorpayOrderId: rzpOrder.id,
-        status: 'pending',
-        customerName,
-        customerPhone,
-        customerEmail,
-        delivery: delivery ?? 'home',
-        address,
-        city,
-        state,
-        pincode,
-        items,
-        recipients: sanitizeRecipients(recipients),
-        subtotal: Math.max(0, subtotal),
-        shipping: shipping ?? 0,
-        total: amount,
-        lensQuotePending: !!lensQuotePending,
-        tokenAmount: tokenAmount ?? 0,
-      });
-    }
-
-    res.json({ orderId: rzpOrder.id, keyId: env.RAZORPAY_KEY_ID, currency: 'INR' });
-  } catch (error) {
-    next(error);
-  }
-};
 
 export const verifyPayment = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -172,20 +91,7 @@ export const verifyPayment = async (req: Request, res: Response, next: NextFunct
       return;
     }
 
-    // Mark order as paid
-    const paidOrder = await Order.findOneAndUpdate(
-      { razorpayOrderId: razorpay_order_id },
-      { status: 'paid', razorpayPaymentId: razorpay_payment_id },
-      { new: true }
-    ).lean();
-
-    if (paidOrder) {
-      if (!paidOrder.invoiceNumber) {
-        const invNo = await generateInvoiceNumber(new Date(paidOrder.createdAt));
-        await Order.updateOne({ _id: paidOrder._id }, { invoiceNumber: invNo });
-      }
-      fireOrderNotifications(paidOrder as any).catch(() => {});
-    }
+    await markPaid(razorpay_order_id, razorpay_payment_id);
 
     res.json({ success: true, paymentId: razorpay_payment_id, orderId: razorpay_order_id });
   } catch (error) {
@@ -234,20 +140,7 @@ export const handleWebhook = async (req: Request, res: Response, next: NextFunct
     const payment = payload?.payload?.payment?.entity;
 
     if (event === 'payment.captured' && payment) {
-      const razorpayOrderId: string = payment.order_id;
-      const razorpayPaymentId: string = payment.id;
-      const webhookOrder = await Order.findOneAndUpdate(
-        { razorpayOrderId },
-        { status: 'paid', razorpayPaymentId },
-        { new: true }
-      ).lean();
-      if (webhookOrder) {
-        if (!webhookOrder.invoiceNumber) {
-          const invNo = await generateInvoiceNumber(new Date(webhookOrder.createdAt));
-          await Order.updateOne({ _id: webhookOrder._id }, { invoiceNumber: invNo });
-        }
-        fireOrderNotifications(webhookOrder as any).catch(() => {});
-      }
+      await markPaid(payment.order_id, payment.id);
     }
 
     res.json({ received: true });

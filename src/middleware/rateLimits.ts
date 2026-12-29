@@ -43,3 +43,6 @@ export const ratingRateLimit = perMinute(Number(process.env.RATING_RATE_LIMIT_PE
 
 /** /ai/*: every call costs LLM tokens. */
 export const aiRateLimit = perMinute(Number(process.env.AI_RATE_LIMIT_PER_MIN) || 10);
+
+/** /public/order: each one is saved and rings the shop's phones. */
+export const orderRateLimit = perMinute(Number(process.env.ORDER_RATE_LIMIT_PER_MIN) || 5);

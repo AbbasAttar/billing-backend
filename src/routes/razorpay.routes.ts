@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import {
-  createOrder, verifyPayment, listOrders, updateOrderStatus,
+  verifyPayment, listOrders, updateOrderStatus,
   setLensPrice, createBalanceOrder, verifyBalancePayment, deleteOrder,
 } from '../controllers/razorpay.controller';
 import { requireAdmin, requireStaff, attachCustomer } from '../middleware/auth';
@@ -9,8 +9,7 @@ const router = Router();
 
 // The webhook is mounted in app.ts before express.json(), because it needs the raw body.
 
-// Storefront (customer) endpoints
-router.post('/create-order', attachCustomer, createOrder);
+// Storefront (customer) endpoints. Orders start at POST /public/order, which sets the price itself.
 router.post('/verify-payment', verifyPayment);
 router.post('/orders/:id/create-balance-order', attachCustomer, createBalanceOrder);
 router.post('/verify-balance-payment', verifyBalancePayment);
