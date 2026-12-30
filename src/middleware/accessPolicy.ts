@@ -37,6 +37,7 @@ const STAFF_AREAS = [
   'coupons', // follow-up offer codes: make, check and use on a bill
   'purchases',
   'customer-requirements',
+  'enquiries', // questions left on the website
   'notifications',
 ];
 

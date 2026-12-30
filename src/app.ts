@@ -47,6 +47,7 @@ import savingGoalRoutes from './routes/savingGoal.routes';
 import recurringExpenseRoutes from './routes/recurringExpense.routes';
 import contactLensRoutes from './routes/contactLens.routes';
 import publicRoutes from './routes/public.routes';
+import enquiryRoutes from './routes/enquiry.routes';
 import authRoutes from './routes/auth.routes';
 import siteSettingRoutes from './routes/siteSetting.routes';
 import blogRoutes from './routes/blog.routes';
@@ -195,6 +196,7 @@ adminRouter.use('/lost-sales', lostSaleRoutes);
 adminRouter.use('/lens-book', lensBookRoutes); // old paper-book lens sales, analytics only (admin)
 adminRouter.use('/data-quality', dataQualityRoutes); // cleanup queues: missing costs, walk-in bills, phones
 adminRouter.use('/audit-log', auditLogRoutes); // admin-only: read the write log
+adminRouter.use('/enquiries', enquiryRoutes); // questions left on the website
 adminRouter.use('/bill-feedback', billFeedbackRoutes); // online-bill ratings and review funnel
 adminRouter.use('/saving-goals', savingGoalRoutes);
 adminRouter.use('/recurring-expenses', recurringExpenseRoutes);

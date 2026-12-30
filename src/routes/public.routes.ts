@@ -28,6 +28,7 @@ import { uploadPrescription } from '../controllers/upload.controller';
 import { publicCache, publicRateLimit } from '../middleware/publicCache';
 import { orderRateLimit, ratingRateLimit, readerRateLimit, uploadRateLimit } from '../middleware/rateLimits';
 import { getCheckoutOptions, placeWebOrder } from '../controllers/webOrder.controller';
+import { placeEnquiry } from '../controllers/enquiry.controller';
 import { attachCustomer } from '../middleware/auth';
 
 const router = Router();
@@ -48,6 +49,7 @@ router.get('/store', publicCache(3600, 7200), getStore);
 router.get('/google-rating', ratingRateLimit, getGoogleRating);
 router.get('/checkout', getCheckoutOptions);
 router.post('/order', orderRateLimit, attachCustomer, placeWebOrder);
+router.post('/enquiry', orderRateLimit, placeEnquiry);
 router.get('/recent-sales', publicCache(1800, 3600), getRecentSalesList);
 router.get('/instagram-posts', publicCache(300, 600), getInstagramPosts);
 router.get('/lens-catalog', publicCache(300, 600), getLensCatalog);
