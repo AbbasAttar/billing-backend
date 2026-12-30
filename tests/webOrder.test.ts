@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { spraySizes } from '../src/services/sprayPerfume';
 import { canPayOnline, priceOrder, readContact, readItems, type SoldProduct } from '../src/services/webOrder';
 
 const gulab: SoldProduct = { id: '1', slug: 'aoh-gulab', name: 'AOH Gulab', price: 200, atarSizes: [{ label: '3ml', price: 120 }, { label: '12ml', price: 400 }] };
@@ -20,6 +21,13 @@ describe('website order', () => {
     expect(priceOrder([{ slug: 'aoh-gulab', ml: 6, qty: 1 }], [gulab], 'home')).toBeNull();
     expect(priceOrder([{ slug: 'aoh-gulab', qty: 1 }], [gulab], 'home')).toBeNull();
     expect(priceOrder([], [], 'home')).toBeNull();
+  });
+  it('sells the attar as a spray perfume at attar + solvent + bottle + box, rounded up', () => {
+    const sizes = spraySizes(gulab.atarSizes);
+    // 30 ml: 7.5 ml attar at 400/12 (250) + 22.5 ml solvent at 1.5 (33.75) + bottle 33 + box 10 = 326.75
+    expect(sizes).toEqual([{ label: '30ml', price: 330 }, { label: '50ml', price: 550 }, { label: '100ml', price: 1050 }]);
+    expect(priceOrder([{ slug: 'aoh-gulab', ml: 30, qty: 1 }], [{ ...gulab, spraySizes: sizes }], 'pickup')).toMatchObject({ items: [{ name: 'AOH Gulab spray perfume 30 ml', price: 330 }], total: 330 });
+    expect(spraySizes([{ label: '3ml', price: 120 }])).toBeUndefined();
   });
   it('joins repeated lines and keeps quantities sane', () => {
     expect(readItems([{ slug: 'a', ml: 3, qty: 1 }, { slug: 'a', ml: 3, qty: 2 }, { slug: 'b', qty: -5 }, { slug: '../x' }, { slug: 'c', qty: 999 }])).toEqual([

@@ -1,3 +1,4 @@
+import { spraySizes } from './sprayPerfume';
 import { Frame, IFrame } from '../models/Frame.model';
 import { Fragrance, IFragrance } from '../models/Fragrance.model';
 import { OpticalLens, IOpticalLens } from '../models/OpticalLens.model';
@@ -77,6 +78,8 @@ export interface PublicProduct {
   fragranceFamily?: string[];
   variants?: PublicProductVariant[];
   atarSizes?: PublicProductAtarSize[];
+  /** The same attar as a spray perfume, with prices worked out from atarSizes. */
+  spraySizes?: PublicProductAtarSize[];
   frameSize?: { lensWidth?: number; bridgeWidth?: number; templeLength?: number };
   colorVariants?: { color: string; slug: string }[];
   createdAt: Date;
@@ -150,6 +153,7 @@ function fragranceToPublic(f: IFragrance): PublicProduct {
     fragranceFamily: web.fragranceFamily,
     variants,
     atarSizes: web.atarSizes?.length ? web.atarSizes.map((s: any) => ({ label: s.label, price: s.price })) : undefined,
+    spraySizes: f.type === 'attar' ? spraySizes(web.atarSizes) : undefined,
     createdAt: (f as any).createdAt,
     publishedAt: web.publishedAt,
   };

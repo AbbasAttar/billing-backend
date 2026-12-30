@@ -8,7 +8,7 @@ const MAX_LINES = 20;
 const MAX_QTY = 10;
 
 export interface WantedItem { slug: string; ml?: number; qty: number }
-export interface SoldProduct { id: string; slug: string; name: string; price: number; atarSizes?: { label: string; price: number }[]; primaryImage?: string }
+export interface SoldProduct { id: string; slug: string; name: string; price: number; atarSizes?: { label: string; price: number }[]; spraySizes?: { label: string; price: number }[]; primaryImage?: string }
 export interface OrderContact { name: string; phone: string; delivery: 'home' | 'pickup'; address?: string; city?: string; state?: string; pincode?: string }
 
 const words = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
@@ -50,10 +50,12 @@ export function priceOrder(wanted: WantedItem[], products: (SoldProduct | null)[
     const p = products[i];
     if (!p) return null;
     const sizes = p.atarSizes ?? [];
-    const size = sizes.length ? sizes.find((s) => parseInt(s.label, 10) === w.ml) : undefined;
+    const isSize = (s: { label: string }) => parseInt(s.label, 10) === w.ml;
+    const spray = p.spraySizes?.find(isSize);
+    const size = sizes.find(isSize) ?? spray;
     const price = sizes.length ? size?.price : p.price;
     if (!price || price <= 0) return null;
-    items.push({ name: size ? `${p.name} ${w.ml} ml` : p.name, qty: w.qty, price, productId: p.id, slug: p.slug, category: 'fragrances', ...(p.primaryImage ? { image: p.primaryImage } : {}) });
+    items.push({ name: size ? `${p.name}${size === spray ? ' spray perfume' : ''} ${w.ml} ml` : p.name, qty: w.qty, price, productId: p.id, slug: p.slug, category: 'fragrances', ...(p.primaryImage ? { image: p.primaryImage } : {}) });
   }
   if (!items.length) return null;
   const subtotal = items.reduce((sum, i) => sum + i.price * i.qty, 0);
