@@ -80,6 +80,10 @@ export interface PublicProduct {
   atarSizes?: PublicProductAtarSize[];
   /** The same attar as a spray perfume, with prices worked out from atarSizes. */
   spraySizes?: PublicProductAtarSize[];
+  /** For "Help me choose": the admin's Projection, else its Longevity. */
+  strength?: 'mild' | 'medium' | 'strong';
+  occasions?: string[];
+  seasons?: string[];
   frameSize?: { lensWidth?: number; bridgeWidth?: number; templeLength?: number };
   colorVariants?: { color: string; slug: string }[];
   createdAt: Date;
@@ -127,6 +131,16 @@ function frameToPublic(f: IFrame): PublicProduct {
   };
 }
 
+const PROJECTION_STRENGTH = { soft: 'mild', moderate: 'medium', strong: 'strong' } as const;
+
+/** Longevity reads "Light (2–4 hrs)", "Moderate …", "Strong …" or "Very Strong …". */
+function strengthOf(projection?: keyof typeof PROJECTION_STRENGTH, longevity?: string): PublicProduct['strength'] {
+  if (projection && PROJECTION_STRENGTH[projection]) return PROJECTION_STRENGTH[projection];
+  if (/strong/i.test(longevity ?? '')) return 'strong';
+  if (/moderate/i.test(longevity ?? '')) return 'medium';
+  return /light/i.test(longevity ?? '') ? 'mild' : undefined;
+}
+
 function fragranceToPublic(f: IFragrance): PublicProduct {
   const web = f.web ?? ({} as any);
   const primary = web.images?.find((i: any) => i.isPrimary) ?? web.images?.[0];
@@ -154,6 +168,9 @@ function fragranceToPublic(f: IFragrance): PublicProduct {
     variants,
     atarSizes: web.atarSizes?.length ? web.atarSizes.map((s: any) => ({ label: s.label, price: s.price })) : undefined,
     spraySizes: f.type === 'attar' ? spraySizes(web.atarSizes) : undefined,
+    strength: strengthOf(f.scent?.projection, web.longevity),
+    occasions: f.scent?.occasions?.length ? f.scent.occasions : undefined,
+    seasons: f.scent?.seasons?.length ? f.scent.seasons : undefined,
     createdAt: (f as any).createdAt,
     publishedAt: web.publishedAt,
   };
