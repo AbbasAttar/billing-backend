@@ -78,7 +78,7 @@ export interface PublicProduct {
   fragranceFamily?: string[];
   variants?: PublicProductVariant[];
   atarSizes?: PublicProductAtarSize[];
-  /** The same attar as a spray perfume, with prices worked out from atarSizes. */
+  /** The same attar as a spray perfume, priced from its cost; the cost itself is never sent. */
   spraySizes?: PublicProductAtarSize[];
   /** For "Help me choose": the admin's Projection, else its Longevity. */
   strength?: 'mild' | 'medium' | 'strong';
@@ -94,6 +94,8 @@ const PUBLIC_FIELDS = {
   costPrice: 0,
   __v: 0,
 };
+/** Sprays are priced from the cost, so it is read here; fragranceToPublic never passes it on. */
+const FRAGRANCE_FIELDS = { __v: 0 };
 
 function frameToPublic(f: IFrame): PublicProduct {
   const web = f.web ?? ({} as any);
@@ -141,7 +143,7 @@ function strengthOf(projection?: keyof typeof PROJECTION_STRENGTH, longevity?: s
   return /light/i.test(longevity ?? '') ? 'mild' : undefined;
 }
 
-function fragranceToPublic(f: IFragrance): PublicProduct {
+export function fragranceToPublic(f: IFragrance): PublicProduct {
   const web = f.web ?? ({} as any);
   const primary = web.images?.find((i: any) => i.isPrimary) ?? web.images?.[0];
   // Only options ticked "online"; cost and wholesale price never leave the admin.
@@ -167,7 +169,7 @@ function fragranceToPublic(f: IFragrance): PublicProduct {
     fragranceFamily: web.fragranceFamily,
     variants,
     atarSizes: web.atarSizes?.length ? web.atarSizes.map((s: any) => ({ label: s.label, price: s.price })) : undefined,
-    spraySizes: f.type === 'attar' ? spraySizes(web.atarSizes) : undefined,
+    spraySizes: f.type === 'attar' ? spraySizes(f, web.atarSizes) : undefined,
     strength: strengthOf(f.scent?.projection, web.longevity),
     occasions: f.scent?.occasions?.length ? f.scent.occasions : undefined,
     seasons: f.scent?.seasons?.length ? f.scent.seasons : undefined,
@@ -324,7 +326,7 @@ export async function listPublicProducts(query: PublicProductQuery) {
     if (cat === 'perfumes') filter.type = 'perfume';
     if (cat === 'bakhoor') filter.type = 'bakhoor';
     const [items, count] = await Promise.all([
-      Fragrance.find(filter, PUBLIC_FIELDS).sort(sort).skip(skip).limit(limit).lean<IFragrance[]>(),
+      Fragrance.find(filter, FRAGRANCE_FIELDS).sort(sort).skip(skip).limit(limit).lean<IFragrance[]>(),
       Fragrance.countDocuments(filter),
     ]);
     results.push(...items.map(fragranceToPublic));
@@ -356,7 +358,7 @@ export async function findPublicProductBySlug(category: string, slug: string) {
     if (olItem) return { product: lensToPublic(olItem), raw: olItem, kind: 'lens' as const };
   }
   if (fragranceCats.includes(category)) {
-    const item = await Fragrance.findOne(filter, PUBLIC_FIELDS).lean<IFragrance>();
+    const item = await Fragrance.findOne(filter, FRAGRANCE_FIELDS).lean<IFragrance>();
     if (item) return { product: fragranceToPublic(item), raw: item, kind: 'fragrance' as const };
   }
   return null;
