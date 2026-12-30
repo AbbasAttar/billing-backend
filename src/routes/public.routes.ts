@@ -12,6 +12,7 @@ import {
   getGoogleRating,
   getInstagramPosts,
   getRecentSalesList,
+  getTopAttarsList,
   getLensCatalog,
   getLensPricingLookup,
   getPublicCoatings,
@@ -51,6 +52,7 @@ router.get('/checkout', getCheckoutOptions);
 router.post('/order', orderRateLimit, attachCustomer, placeWebOrder);
 router.post('/enquiry', orderRateLimit, placeEnquiry);
 router.get('/recent-sales', publicCache(1800, 3600), getRecentSalesList);
+router.get('/top-attars', publicCache(3600, 7200), getTopAttarsList);
 router.get('/instagram-posts', publicCache(300, 600), getInstagramPosts);
 router.get('/lens-catalog', publicCache(300, 600), getLensCatalog);
 router.get('/lens-pricing-lookup', publicCache(300, 600), getLensPricingLookup);

@@ -1,3 +1,4 @@
+import { getTopAttars } from '../services/topAttars';
 import { fetchGoogleRating } from '../services/googleRating.service';
 import { BLOG_EVENTS, BLOG_SOURCES, isLive, recordBlogEvent } from '../services/blogStats';
 import { Request, Response, NextFunction } from 'express';
@@ -218,6 +219,16 @@ export const getGoogleRating = async (_req: Request, res: Response) => {
 
 export const getStore = async (_req: Request, res: Response) => {
   res.json({ success: true, data: getStoreInfo() });
+};
+
+/** The best-selling attars, best first; only their order. A failure only hides the section. */
+export const getTopAttarsList = async (_req: Request, res: Response) => {
+  try {
+    res.json({ success: true, data: await getTopAttars() });
+  } catch (err) {
+    console.error('[top attars]', (err as Error).message);
+    res.set('Cache-Control', 'no-store').json({ success: true, data: [] });
+  }
 };
 
 /** What was bought lately, without names, prices or counts. A failure only hides the section. */
